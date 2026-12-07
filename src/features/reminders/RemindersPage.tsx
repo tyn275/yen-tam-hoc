@@ -1,0 +1,213 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Button } from '../../components/Button'
+import { Card } from '../../components/Card'
+import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { InlineAlert } from '../../components/InlineAlert'
+import { EmptyState, ErrorState, LoadingState } from '../../components/StateView'
+import { useToast } from '../../components/Toast'
+import { useI18n } from '../../lib/i18n'
+import {
+  formatDateTimeSmart,
+  formatTodayHeading,
+  formatWeekdayShort,
+} from '../../lib/i18n/format'
+import { PushSettingsCard } from './PushSettingsCard'
+import {
+  computeClientNextReminder,
+  deleteReminderRule,
+  listRelevantOccurrences,
+  listReminderRules,
+  refreshMyOccurrences,
+  type ReminderOccurrence,
+  type ReminderRule,
+} from './reminders'
+
+export function RemindersPage({
+  userId,
+  showPeaceBanner,
+  onOpenCreate,
+  onOpenEdit,
+  onOpenConfirm,
+  onDueCountChange,
+}: {
+  userId: string
+  showPeaceBanner?: boolean
+  onOpenCreate: () => void
+  onOpenEdit: (rule: ReminderRule) => void
+  onOpenConfirm: (occurrenceId: string) => void
+  onDueCountChange?: (count: number) => void
+}) {
+  const { dict, language } = useI18n()
+  const { showToast } = useToast()
+  const [rules, setRules] = useState<ReminderRule[]>([])
+  const [dueOccurrences, setDueOccurrences] = useState<ReminderOccurrence[]>([])
+  const [upcomingOccurrences, setUpcomingOccurrences] = useState<ReminderOccurrence[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [deletingRule, setDeletingRule] = useState<ReminderRule | null>(null)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+
+  const loadData = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      await refreshMyOccurrences()
+      const [loadedRules, occ] = await Promise.all([
+        listReminderRules(userId),
+        listRelevantOccurrences(userId),
+      ])
+      setRules(loadedRules)
+      setDueOccurrences(occ.dueOccurrences)
+      setUpcomingOccurrences(occ.upcomingOccurrences)
+      onDueCountChange?.(occ.dueOccurrences.length)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : dict.auth.notices.unknown)
+    } finally {
+      setLoading(false)
+    }
+  }, [userId, dict, onDueCountChange])
+
+  useEffect(() => {
+    void loadData()
+  }, [loadData])
+
+  function formatRuleSummary(rule: ReminderRule) {
+    const timeText = rule.remind_at.slice(0, 5)
+    const repeatText =
+      rule.repeat_mode === 'daily'
+        ? dict.reminders.daily
+        : rule.weekdays.map(day => formatWeekdayShort(day, dict)).join(' · ')
+    return `${timeText} · ${rule.channel} (${repeatText})`
+  }
+
+  async function handleConfirmDelete() {
+    if (!deletingRule || deleteBusy) return
+    setDeleteBusy(true)
+    try {
+      await deleteReminderRule(deletingRule.id)
+      setDeletingRule(null)
+      showToast(dict.reminders.deleteSuccess)
+      await loadData()
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : dict.auth.notices.unknown)
+    } finally {
+      setDeleteBusy(false)
+    }
+  }
+
+  const nextFromDb = upcomingOccurrences[0]
+  const nextFallback = !nextFromDb ? computeClientNextReminder(rules) : null
+  const nextDisplay = nextFromDb
+    ? `${formatDateTimeSmart(nextFromDb.scheduled_at, language, dict)} · ${nextFromDb.channel}`
+    : nextFallback
+      ? `${formatDateTimeSmart(nextFallback.scheduledAt, language, dict)} · ${nextFallback.channel}`
+      : dict.reminders.noUpcoming
+
+  return (
+    <div className="stack">
+      <div>
+        <div className="page-header">
+          <h1>{dict.reminders.todayTitle}</h1>
+          <Button variant="primary" className="btn-compact" onClick={onOpenCreate}>
+            ＋ {dict.reminders.addButton}
+          </Button>
+        </div>
+        <p className="page-subtitle">{formatTodayHeading(language, dict)}</p>
+      </div>
+
+      {showPeaceBanner && (
+        <InlineAlert tone="success">
+          {dict.reminders.confirmedPeaceBanner(nextDisplay)}
+        </InlineAlert>
+      )}
+
+      {loading ? (
+        <LoadingState />
+      ) : error ? (
+        <ErrorState message={error} onRetry={loadData} />
+      ) : (
+        <>
+          {dueOccurrences.length > 0 && (
+            <Card tone="success" className="stack">
+              <h2>⏰ {dict.reminders.dueListTitle}</h2>
+              {dueOccurrences.map(occ => (
+                <div className="row-between" key={occ.id}>
+                  <div className="rule-meta">
+                    <strong>{occ.channel}</strong>
+                    <p>{formatDateTimeSmart(occ.scheduled_at, language, dict)}</p>
+                  </div>
+                  <Button
+                    variant="success"
+                    className="btn-compact"
+                    onClick={() => onOpenConfirm(occ.id)}
+                  >
+                    {dict.reminders.openConfirm}
+                  </Button>
+                </div>
+              ))}
+            </Card>
+          )}
+
+          <Card className="stack-sm">
+            <h2>{dict.reminders.nextReminderTitle}</h2>
+            <div className="highlight-value">{nextDisplay}</div>
+          </Card>
+
+          <PushSettingsCard />
+
+          {rules.length === 0 ? (
+            <EmptyState icon="⏰" message={dict.reminders.emptyRules} />
+          ) : (
+            <Card className="stack-sm">
+              <h2>{dict.reminders.savedListTitle}</h2>
+              <div>
+                {rules.map(rule => (
+                  <div className="rule-item" key={rule.id}>
+                    <div className="rule-meta">
+                      <div className="row-wrap">
+                        <span className="rule-time">{rule.remind_at.slice(0, 5)}</span>
+                        <span className="tag tag-blue">{rule.channel}</span>
+                      </div>
+                      <p style={{ fontSize: '0.84rem' }}>
+                        {rule.repeat_mode === 'daily'
+                          ? dict.reminders.daily
+                          : rule.weekdays.map(day => formatWeekdayShort(day, dict)).join(' · ')}
+                      </p>
+                    </div>
+                    <div className="rule-actions">
+                      <Button
+                        variant="secondary"
+                        className="btn-compact"
+                        onClick={() => onOpenEdit(rule)}
+                      >
+                        {dict.app.edit}
+                      </Button>
+                      <Button
+                        variant="danger"
+                        className="btn-compact"
+                        onClick={() => setDeletingRule(rule)}
+                      >
+                        {dict.app.delete}
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
+        </>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(deletingRule)}
+        title={dict.reminders.deleteDialogTitle}
+        description={
+          deletingRule ? dict.reminders.deleteDialogBody(formatRuleSummary(deletingRule)) : ''
+        }
+        busy={deleteBusy}
+        onCancel={() => setDeletingRule(null)}
+        onConfirm={handleConfirmDelete}
+      />
+    </div>
+  )
+}

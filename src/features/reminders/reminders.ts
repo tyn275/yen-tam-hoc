@@ -1,0 +1,208 @@
+import { toVietnamParts } from '../../lib/i18n/format'
+import { supabase } from '../../lib/supabase'
+
+export type Channel = 'Teams' | 'Slack'
+export type RepeatMode = 'daily' | 'weekly'
+
+export interface ReminderRule {
+  id: string
+  channel: Channel
+  repeat_mode: RepeatMode
+  remind_at: string
+  weekdays: number[]
+  enabled: boolean
+}
+
+export interface ReminderOccurrence {
+  id: string
+  rule_id: string
+  channel: Channel
+  scheduled_at: string
+  confirmed_at: string | null
+  cancelled_at: string | null
+}
+
+export interface ConfirmReminderResult {
+  alreadyConfirmed: boolean
+  confirmedAt: string
+  pointsDelta: number
+  badgeEarned: boolean
+}
+
+const RULE_COLUMNS = 'id,channel,repeat_mode,remind_at,weekdays,enabled'
+const OCCURRENCE_COLUMNS = 'id,rule_id,channel,scheduled_at,confirmed_at,cancelled_at'
+const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000
+
+export async function refreshMyOccurrences() {
+  const { error } = await supabase.rpc('refresh_my_occurrences')
+  // Bỏ qua lỗi không tìm thấy hàm nếu database từ xa chưa chạy bản schema mới nhất.
+  if (error && error.code !== 'PGRST202') {
+    throw error
+  }
+}
+
+export async function listReminderRules(userId: string) {
+  const { data, error } = await supabase
+    .from('reminder_rules')
+    .select(RULE_COLUMNS)
+    .eq('user_id', userId)
+    .is('deleted_at', null)
+    .order('remind_at')
+  if (error) throw error
+  return (data ?? []) as ReminderRule[]
+}
+
+export async function createReminderRules(
+  channel: Channel,
+  mode: RepeatMode,
+  weekdays: number[],
+  times: string[],
+) {
+  // Gửi các mốc giờ trong cùng một lệnh insert để lưu nguyên vẹn nhóm lịch.
+  const rows = times.map(time => ({
+    channel,
+    repeat_mode: mode,
+    weekdays: mode === 'weekly' ? [...weekdays].sort((a, b) => a - b) : [],
+    remind_at: time,
+    enabled: true,
+  }))
+  const { data, error } = await supabase.from('reminder_rules').insert(rows).select(RULE_COLUMNS)
+  if (error) throw error
+  return (data ?? []) as ReminderRule[]
+}
+
+export async function updateReminderRule(
+  ruleId: string,
+  channel: Channel,
+  mode: RepeatMode,
+  weekdays: number[],
+  remindAt: string,
+) {
+  const { data, error } = await supabase
+    .from('reminder_rules')
+    .update({
+      channel,
+      repeat_mode: mode,
+      weekdays: mode === 'weekly' ? [...weekdays].sort((a, b) => a - b) : [],
+      remind_at: remindAt,
+      enabled: true,
+    })
+    .eq('id', ruleId)
+    .is('deleted_at', null)
+    .select(RULE_COLUMNS)
+    .single()
+  if (error) throw error
+  return data as ReminderRule
+}
+
+export async function deleteReminderRule(ruleId: string) {
+  const { error } = await supabase.rpc('delete_reminder_rule', { p_rule_id: ruleId })
+  if (error) throw error
+}
+
+export async function listRelevantOccurrences(userId: string) {
+  const nowIso = new Date().toISOString()
+  const lookbackIso = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString()
+
+  const [dueRes, upcomingRes] = await Promise.all([
+    supabase
+      .from('reminder_occurrences')
+      .select(OCCURRENCE_COLUMNS)
+      .eq('user_id', userId)
+      .is('cancelled_at', null)
+      .is('confirmed_at', null)
+      .lte('scheduled_at', nowIso)
+      .gte('scheduled_at', lookbackIso)
+      .order('scheduled_at', { ascending: false })
+      .limit(10),
+    supabase
+      .from('reminder_occurrences')
+      .select(OCCURRENCE_COLUMNS)
+      .eq('user_id', userId)
+      .is('cancelled_at', null)
+      .gt('scheduled_at', nowIso)
+      .order('scheduled_at', { ascending: true })
+      .limit(5),
+  ])
+
+  if (dueRes.error) throw dueRes.error
+  if (upcomingRes.error) throw upcomingRes.error
+
+  return {
+    dueOccurrences: (dueRes.data ?? []) as ReminderOccurrence[],
+    upcomingOccurrences: (upcomingRes.data ?? []) as ReminderOccurrence[],
+  }
+}
+
+export async function getOccurrenceById(userId: string, occurrenceId: string) {
+  const { data, error } = await supabase
+    .from('reminder_occurrences')
+    .select(OCCURRENCE_COLUMNS)
+    .eq('user_id', userId)
+    .eq('id', occurrenceId)
+    .maybeSingle()
+  if (error) throw error
+  return (data as ReminderOccurrence | null) ?? null
+}
+
+export async function confirmReminderOccurrence(
+  occurrenceId: string,
+): Promise<ConfirmReminderResult> {
+  const { data, error } = await supabase.rpc('confirm_reminder', {
+    p_occurrence_id: occurrenceId,
+  })
+  if (error) throw error
+
+  if (data && typeof data === 'object' && 'confirmedAt' in data) {
+    const payload = data as Record<string, unknown>
+    return {
+      alreadyConfirmed: Boolean(payload.alreadyConfirmed),
+      confirmedAt: String(payload.confirmedAt),
+      pointsDelta: Number(payload.pointsDelta ?? 0),
+      badgeEarned: Boolean(payload.badgeEarned),
+    }
+  }
+
+  return {
+    alreadyConfirmed: false,
+    confirmedAt: new Date().toISOString(),
+    pointsDelta: 10,
+    badgeEarned: false,
+  }
+}
+
+// Tính mốc nhắc kế tiếp từ danh sách rule phía trình duyệt làm phương án dự phòng khi chưa có bản ghi occurrence.
+export function computeClientNextReminder(
+  rules: ReminderRule[],
+  now = new Date(),
+): { scheduledAt: string; channel: Channel } | null {
+  const activeRules = rules.filter(rule => rule.enabled)
+  if (!activeRules.length) return null
+
+  const base = toVietnamParts(now)
+  let bestMs = Number.POSITIVE_INFINITY
+  let bestChannel: Channel = 'Teams'
+
+  for (const rule of activeRules) {
+    const [hh, mm] = rule.remind_at.slice(0, 5).split(':').map(Number)
+    for (let offset = 0; offset <= 7; offset += 1) {
+      const candidateUtcMs =
+        Date.UTC(base.year, base.month - 1, base.day + offset, hh, mm, 0, 0) - VIETNAM_OFFSET_MS
+      if (candidateUtcMs <= now.getTime()) continue
+      const candidateParts = toVietnamParts(new Date(candidateUtcMs))
+      const matchesDay =
+        rule.repeat_mode === 'daily' || rule.weekdays.includes(candidateParts.isoWeekday)
+      if (matchesDay && candidateUtcMs < bestMs) {
+        bestMs = candidateUtcMs
+        bestChannel = rule.channel
+        break
+      }
+    }
+  }
+
+  if (!Number.isFinite(bestMs)) return null
+  return {
+    scheduledAt: new Date(bestMs).toISOString(),
+    channel: bestChannel,
+  }
+}
