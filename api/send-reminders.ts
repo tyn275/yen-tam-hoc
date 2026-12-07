@@ -29,16 +29,11 @@ interface PushSubscriptionRow {
   locale: 'vi' | 'ja'
 }
 
-interface DeliveryRow {
-  occurrence_id: string
-  subscription_id: string
-  status: 'pending' | 'sending' | 'sent' | 'failed'
-  attempt_count: number
-}
+type ClaimedDelivery = DueOccurrenceRow & PushSubscriptionRow & { subscription_id: string; attempt: number }
 
 const encoder = new TextEncoder()
 const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000
-const MAX_ATTEMPTS = 5
+
 
 function toBase64Url(bytes: Uint8Array): string {
   let binary = ''
@@ -287,182 +282,51 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
     auth: { persistSession: false, autoRefreshToken: false },
   })
 
-  // Bổ sung trước các lượt nhắc kế tiếp cho toàn bộ lịch đang hoạt động.
-  await supabaseAdmin.rpc('enqueue_upcoming_occurrences')
-
-  const now = new Date()
-  const windowStartIso = new Date(now.getTime() - 2 * 60 * 60 * 1000).toISOString()
-  const nowIso = now.toISOString()
-
-  const { data: dueRows, error: dueError } = await supabaseAdmin
-    .from('reminder_occurrences')
-    .select('id,user_id,channel,scheduled_at')
-    .is('cancelled_at', null)
-    .is('confirmed_at', null)
-    .lte('scheduled_at', nowIso)
-    .gte('scheduled_at', windowStartIso)
-    .order('scheduled_at', { ascending: true })
-    .limit(200)
-
-  if (dueError) {
-    res.status(500).json({ error: dueError.message })
-    return
-  }
-
-  const occurrences = (dueRows ?? []) as DueOccurrenceRow[]
-  if (!occurrences.length) {
-    res.status(200).json({ ok: true, processedOccurrences: 0, sent: 0, failed: 0, skipped: 0 })
-    return
-  }
-
-  const userIds = [...new Set(occurrences.map(item => item.user_id))]
-  const occurrenceIds = occurrences.map(item => item.id)
-
-  const [subsRes, deliveriesRes] = await Promise.all([
-    supabaseAdmin
-      .from('push_subscriptions')
-      .select('id,user_id,endpoint,p256dh,auth_key,locale')
-      .in('user_id', userIds)
-      .is('disabled_at', null),
-    supabaseAdmin
-      .from('push_deliveries')
-      .select('occurrence_id,subscription_id,status,attempt_count')
-      .in('occurrence_id', occurrenceIds),
-  ])
-
-  if (subsRes.error) {
-    res.status(500).json({ error: subsRes.error.message })
-    return
-  }
-  if (deliveriesRes.error) {
-    res.status(500).json({ error: deliveriesRes.error.message })
-    return
-  }
-
-  const subsByUser = new Map<string, PushSubscriptionRow[]>()
-  for (const sub of (subsRes.data ?? []) as PushSubscriptionRow[]) {
-    const list = subsByUser.get(sub.user_id) ?? []
-    list.push(sub)
-    subsByUser.set(sub.user_id, list)
-  }
-
-  const deliveryMap = new Map<string, DeliveryRow>()
-  for (const row of (deliveriesRes.data ?? []) as DeliveryRow[]) {
-    deliveryMap.set(`${row.occurrence_id}:${row.subscription_id}`, row)
-  }
-
+  const { error: scheduleError } = await supabaseAdmin.rpc('enqueue_upcoming_occurrences')
+  if (scheduleError) throw scheduleError
+  const { data, error } = await supabaseAdmin.rpc('claim_push_deliveries')
+  if (error) throw error
+  const jobs = (data ?? []) as ClaimedDelivery[]
   let sent = 0
   let failed = 0
-  let skipped = 0
-
-  for (const occ of occurrences) {
-    const devices = subsByUser.get(occ.user_id) ?? []
-    for (const device of devices) {
-      const key = `${occ.id}:${device.id}`
-      const existing = deliveryMap.get(key)
-
-      // Bỏ qua thiết bị đã gửi thành công hoặc đã vượt quá số lần thử lại tối đa.
-      if (existing?.status === 'sent' || (existing?.attempt_count ?? 0) >= MAX_ATTEMPTS) {
-        skipped += 1
-        continue
+  await Promise.all(jobs.map(async job => {
+    let failure: string | null = null
+    let expired = false
+    try {
+      const url = new URL(job.endpoint)
+      const supported = ['fcm.googleapis.com','updates.push.services.mozilla.com','web.push.apple.com','notify.windows.com']
+        .includes(url.hostname) || url.hostname.endsWith('.notify.windows.com')
+      if (!supported || url.protocol !== 'https:' || url.port || url.username || url.password) {
+        throw new Error('Endpoint Web Push không được hỗ trợ')
       }
-
-      const nextAttemptCount = (existing?.attempt_count ?? 0) + 1
-      const attemptAtIso = new Date().toISOString()
-
-      await supabaseAdmin.from('push_deliveries').upsert(
-        {
-          user_id: occ.user_id,
-          occurrence_id: occ.id,
-          subscription_id: device.id,
-          status: 'sending',
-          attempt_count: nextAttemptCount,
-          last_attempt_at: attemptAtIso,
-          sent_at: null,
-        },
-        { onConflict: 'occurrence_id,subscription_id' },
-      )
-
-      try {
-        const payload = buildLocalizedNotification(occ, device.locale)
-        const encryptedBody = await encryptWebPushPayload(payload, device.p256dh, device.auth_key)
-        const authorization = await createVapidAuthorizationHeader(
-          device.endpoint,
-          vapidSubject,
-          vapidPublicKey,
-          vapidPrivateKey,
-        )
-
-        const pushResponse = await fetch(device.endpoint, {
-          method: 'POST',
-          headers: {
-            Authorization: authorization,
-            'Content-Encoding': 'aes128gcm',
-            'Content-Type': 'application/octet-stream',
-            TTL: '3600',
-            Urgency: 'high',
-          },
-          body: encryptedBody,
-        })
-
-        if (pushResponse.ok) {
-          const sentAtIso = new Date().toISOString()
-          await supabaseAdmin
-            .from('push_deliveries')
-            .update({
-              status: 'sent',
-              sent_at: sentAtIso,
-              last_error: null,
-            })
-            .eq('occurrence_id', occ.id)
-            .eq('subscription_id', device.id)
-          sent += 1
-        } else {
-          const responseText = (await pushResponse.text()).slice(0, 240)
-          const errorSummary = `HTTP ${pushResponse.status}${responseText ? `: ${responseText}` : ''}`
-          await supabaseAdmin
-            .from('push_deliveries')
-            .update({
-              status: 'failed',
-              sent_at: null,
-              last_error: errorSummary,
-            })
-            .eq('occurrence_id', occ.id)
-            .eq('subscription_id', device.id)
-
-          // Nếu endpoint đã bị hủy phía trình duyệt (404/410), tự động tắt thiết bị để không gửi lại vô ích.
-          if (pushResponse.status === 404 || pushResponse.status === 410) {
-            await supabaseAdmin
-              .from('push_subscriptions')
-              .update({
-                disabled_at: new Date().toISOString(),
-                updated_at: new Date().toISOString(),
-              })
-              .eq('id', device.id)
-          }
-          failed += 1
-        }
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Unknown push error'
-        await supabaseAdmin
-          .from('push_deliveries')
-          .update({
-            status: 'failed',
-            sent_at: null,
-            last_error: message.slice(0, 240),
-          })
-          .eq('occurrence_id', occ.id)
-          .eq('subscription_id', device.id)
-        failed += 1
+      const payload = buildLocalizedNotification(job, job.locale)
+      const body = await encryptWebPushPayload(payload, job.p256dh, job.auth_key)
+      const authorization = await createVapidAuthorizationHeader(url.href, vapidSubject, vapidPublicKey, vapidPrivateKey)
+      const response = await fetch(url, {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+        headers: { Authorization: authorization, 'Content-Encoding': 'aes128gcm',
+          'Content-Type': 'application/octet-stream', TTL: '3600', Urgency: 'high' }, body,
+      })
+      if (!response.ok) {
+        expired = response.status === 404 || response.status === 410
+        failure = 'HTTP ' + response.status
       }
+    } catch (err) {
+      failure = err instanceof Error ? err.message.slice(0,240) : 'Push failed'
     }
-  }
-
-  res.status(200).json({
-    ok: true,
-    processedOccurrences: occurrences.length,
-    sent,
-    failed,
-    skipped,
-  })
+    const now = new Date().toISOString()
+    const result = await supabaseAdmin.from('push_deliveries')
+      .update({ status: failure ? 'failed' : 'sent', last_error: failure, sent_at: failure ? null : now })
+      .eq('occurrence_id', job.id).eq('subscription_id', job.subscription_id)
+      .eq('attempt_count', job.attempt).eq('status','sending')
+    if (result.error) throw result.error
+    if (expired) {
+      const disabled = await supabaseAdmin.from('push_subscriptions').update({ disabled_at: now, updated_at: now })
+        .eq('id',job.subscription_id).eq('endpoint',job.endpoint)
+      if (disabled.error) throw disabled.error
+    }
+    if (failure) failed++
+    else sent++
+  }))
+  res.status(200).json({ ok: true, sent, failed })
 }

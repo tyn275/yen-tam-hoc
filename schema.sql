@@ -256,7 +256,10 @@ begin
       exit when v_next is null or v_next > v_limit;
       insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel)
       values (r.user_id,r.id,v_next,r.channel)
-      on conflict (rule_id,scheduled_at) do nothing;
+      on conflict (rule_id,scheduled_at) do update
+        set cancelled_at=null, channel=excluded.channel
+        where public.reminder_occurrences.cancelled_at is not null
+          and public.reminder_occurrences.confirmed_at is null;
       get diagnostics v_rows = row_count;
       v_inserted := v_inserted + v_rows;
       v_cursor := v_next;
@@ -287,7 +290,10 @@ begin
       if v_next is not null then
         insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel)
         values (uid,r.id,v_next,r.channel)
-        on conflict (rule_id,scheduled_at) do nothing;
+        on conflict (rule_id,scheduled_at) do update
+        set cancelled_at=null, channel=excluded.channel
+        where public.reminder_occurrences.cancelled_at is not null
+          and public.reminder_occurrences.confirmed_at is null;
       end if;
     end if;
   end loop;
@@ -337,6 +343,9 @@ begin
     raise exception 'Thiếu thông tin đăng ký thiết bị';
   end if;
 
+  if p_endpoint !~ '^https://(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|([a-z0-9-]+\.)*notify\.windows\.com)/' then
+    raise exception 'Endpoint Web Push không được hỗ trợ';
+  end if;
   update public.push_subscriptions
     set disabled_at = now(),
         updated_at = now()
@@ -449,7 +458,7 @@ begin
   with days as (
     select (scheduled_at at time zone 'Asia/Ho_Chi_Minh')::date as day
     from public.reminder_occurrences
-    where user_id = uid and cancelled_at is null and scheduled_at <= v_now
+    where user_id = uid and cancelled_at is null and scheduled_at < (((v_now at time zone 'Asia/Ho_Chi_Minh')::date + 1) at time zone 'Asia/Ho_Chi_Minh')
     group by 1
     having bool_and(confirmed_at is not null and
       (confirmed_at at time zone 'Asia/Ho_Chi_Minh')::date =
@@ -479,7 +488,10 @@ begin
     if v_next is not null then
       insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel)
       values (uid,v_rule.id,v_next,v_rule.channel)
-      on conflict (rule_id,scheduled_at) do nothing;
+      on conflict (rule_id,scheduled_at) do update
+        set cancelled_at=null, channel=excluded.channel
+        where public.reminder_occurrences.cancelled_at is not null
+          and public.reminder_occurrences.confirmed_at is null;
     end if;
   end if;
 
@@ -554,6 +566,38 @@ begin
   );
 end $$;
 
+-- Chỉ nhận các cặp thiết bị/lượt nhắc chưa gửi. Một lần nhận quyền có hiệu lực 5 phút.
+create or replace function public.claim_push_deliveries()
+returns table(id uuid, user_id uuid, channel text, scheduled_at timestamptz,
+  subscription_id uuid, endpoint text, p256dh text, auth_key text, locale text, attempt integer)
+language sql security definer set search_path = '' as $$
+  with candidates as (
+    select o.id, o.user_id, s.id as sub_id
+    from public.reminder_occurrences o
+    join public.push_subscriptions s on s.user_id=o.user_id and s.disabled_at is null
+    left join public.push_deliveries d on d.occurrence_id=o.id and d.subscription_id=s.id
+    where o.cancelled_at is null and o.confirmed_at is null
+      and o.scheduled_at between now()-interval '2 hours' and now()
+      and (d.status is null or (d.attempt_count < 5 and (d.status in ('pending','failed')
+        or (d.status='sending' and d.last_attempt_at < now()-interval '5 minutes'))))
+    order by coalesce(d.attempt_count,0), o.scheduled_at, o.id, s.id limit 20
+    for update of o skip locked
+  ), claimed as (
+    insert into public.push_deliveries as d
+      (occurrence_id,user_id,subscription_id,status,attempt_count,last_attempt_at)
+    select c.id,c.user_id,c.sub_id,'sending',1,now() from candidates c
+    on conflict (occurrence_id,subscription_id) do update set
+      status='sending',attempt_count=d.attempt_count+1,last_attempt_at=now()
+    where d.attempt_count < 5 and (d.status in ('pending','failed') or
+      (d.status='sending' and d.last_attempt_at < now()-interval '5 minutes'))
+    returning d.occurrence_id,d.subscription_id,d.attempt_count
+  )
+  select o.id,o.user_id,o.channel,o.scheduled_at,s.id,s.endpoint,s.p256dh,s.auth_key,s.locale,c.attempt_count
+  from claimed c join public.reminder_occurrences o on o.id=c.occurrence_id
+  join public.push_subscriptions s on s.id=c.subscription_id;
+$$;
+revoke all on function public.claim_push_deliveries() from public, anon, authenticated;
+grant execute on function public.claim_push_deliveries() to service_role;
 revoke all on function public.compute_next_occurrence(text,smallint[],time,timestamptz) from public, anon, authenticated;
 revoke all on function public.sync_rule_occurrences() from public, anon, authenticated;
 revoke all on function public.enqueue_upcoming_occurrences(interval) from public, anon, authenticated;
