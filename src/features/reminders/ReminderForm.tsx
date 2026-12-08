@@ -1,11 +1,11 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { InlineAlert } from '../../components/InlineAlert'
 import { useI18n } from '../../lib/i18n'
 import { formatWeekdayShort } from '../../lib/i18n/format'
 import {
-  listReminderRules,
+  listReminderRules, listSavedChannels, rememberChannel,
   createReminderRules,
   updateReminderRules,
   type ReminderRule,
@@ -29,14 +29,32 @@ export function ReminderForm({
   const isEditing = Boolean(initialRule)
   const [channels, setChannels] = useState<string[]>([initialRule?.channel ?? 'Teams'])
   const [draft, setDraft] = useState('')
-  function includeDraft() {
-    const value = draft.trim()
-    const known = ['Teams','Slack',...channels].find(item => item.toLowerCase() === value.toLowerCase())
-    const next = value ? [...new Set([...channels,known ?? value])] : channels
-    setChannels(next)
-    setDraft('')
-    setError('')
-    return next
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [saved,setSaved] = useState<string[]>([])
+  const [adding,setAdding] = useState(false)
+  const [addError,setAddError] = useState(false)
+  useEffect(() => {
+    let active = true
+    listSavedChannels(userId).then(names => {
+      if (active) setSaved(current => [...new Set([...names,...current])])
+    }).catch(() => { if (active) setError(dict.reminders.channelLoadError) })
+    return () => {active=false}
+  },[userId,dict.reminders.channelLoadError])
+
+  async function addChannel(event: FormEvent) {
+    event.preventDefault()
+    if (!draft.trim() || adding) return
+    setAdding(true)
+    setAddError(false)
+    try {
+      const known = ['Teams','Slack',...saved,...channels].find(item => item.toLowerCase() === draft.trim().toLowerCase())
+      const name = known ?? await rememberChannel(draft.trim())
+      setSaved(current => [...new Set([...current,name])])
+      setChannels(current => [...new Set([...current,name])])
+      setError('')
+      dialog.current?.close()
+    } catch { setAddError(true) }
+    finally { setAdding(false) }
   }
   const [mode, setMode] = useState<RepeatMode>(initialRule?.repeat_mode ?? 'daily')
   const [weekdays, setWeekdays] = useState<number[]>(initialRule?.weekdays ?? [])
@@ -57,7 +75,7 @@ export function ReminderForm({
     event.preventDefault()
     if (busy) return
 
-    const selected = includeDraft()
+    const selected = channels
     if (!selected.length) {setError(dict.reminders.pickChannel); return}
     const cleanedTimes = times.map(item => item.trim()).filter(Boolean)
     if (!cleanedTimes.length) {
@@ -106,14 +124,14 @@ export function ReminderForm({
   }
 
   return (
-    <form className="stack" onSubmit={handleSubmit}>
+    <><form className="stack" onSubmit={handleSubmit}>
       <h1>{isEditing ? dict.reminders.editTitle : dict.reminders.createTitle}</h1>
 
       <Card className="stack">
         <fieldset className="field-group">
           <legend className="field-legend">{dict.reminders.channelLabel}</legend>
           <div className="row-wrap">
-            {Array.from(new Set(['Teams','Slack',...channels])).map(item => (
+            {Array.from(new Set(['Teams','Slack',...saved,...channels])).map(item => (
               <Button
                 key={item}
                 variant="chip"
@@ -126,12 +144,10 @@ export function ReminderForm({
                 {item}
               </Button>
             ))}
+            <Button variant="chip" className="add-channel-chip" onClick={() => {
+              setDraft(''); setAddError(false); dialog.current?.showModal()
+            }}>＋ {dict.reminders.addChannel}</Button>
           </div>
-          <label className="field-label">{dict.reminders.customChannel}
-            <input value={draft} maxLength={80} onChange={event => setDraft(event.target.value)}
-              onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); includeDraft() } }} />
-          </label>
-          <Button variant="secondary" disabled={!draft.trim()} onClick={includeDraft}>{dict.reminders.addChannel}</Button>
         </fieldset>
 
         <fieldset className="field-group">
@@ -234,5 +250,18 @@ export function ReminderForm({
         {dict.app.cancel}
       </Button>
     </form>
+    <dialog className="account-profile" ref={dialog} aria-labelledby="add-channel-title" onCancel={e => {if(adding)e.preventDefault()}}>
+      <form className="stack-sm" onSubmit={addChannel}>
+        <h2 id="add-channel-title">{dict.reminders.addChannel}</h2>
+        <label className="field-label">{dict.reminders.customChannel}
+          <input autoFocus required maxLength={80} value={draft} onChange={e => setDraft(e.target.value)} />
+        </label>
+        {addError && <InlineAlert tone="error">{dict.reminders.channelSaveError}</InlineAlert>}
+        <div className="profile-actions">
+          <Button variant="secondary" disabled={adding} onClick={() => dialog.current?.close()}>{dict.app.cancel}</Button>
+          <Button variant="primary" type="submit" disabled={!draft.trim()} busy={adding}>{dict.reminders.addChannel}</Button>
+        </div>
+      </form>
+    </dialog></>
   )
 }

@@ -192,3 +192,15 @@ export function computeClientNextReminder(
     channel: bestChannel,
   }
 }
+
+export async function listSavedChannels(userId: string): Promise<string[]> {
+  const { data,error } = await supabase.from('user_channels').select('name').eq('user_id',userId).order('name')
+  if (error) throw error
+  return data.map(row => row.name)
+}
+
+export async function rememberChannel(name: string): Promise<string> {
+  const { data,error } = await supabase.rpc('remember_channel',{p_name:name})
+  if (error) throw error
+  return data
+}

@@ -882,3 +882,6 @@ dialog::backdrop { background: rgb(18 42 65 / 40%); }
 .account-profile { position:fixed; inset:0; margin:auto; box-sizing:border-box; width:min(272px,calc(100% - 32px)); padding:16px; border:0; border-radius:16px; color:var(--ink); }
 .account-profile::backdrop { background:#17283855; }
 .profile-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:10px; }
+
+.btn-chip.add-channel-chip { background:#eef0f3; border-color:#dce1e7; color:#435267; }
+.field-group .btn-chip { max-width:100%; overflow-wrap:anywhere; }

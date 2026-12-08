@@ -734,4 +734,35 @@ end $$;
 revoke all on function public.edit_reminder_channels(uuid,text[],text,smallint[],time) from public,anon;
 grant execute on function public.edit_reminder_channels(uuid,text[],text,smallint[],time) to authenticated;
 
+create table if not exists public.user_channels (
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  name text not null check (name = btrim(name) and length(name) between 1 and 80),
+  name_key text generated always as (lower(name)) stored,
+  primary key (user_id,name_key)
+);
+alter table public.user_channels enable row level security;
+revoke all on public.user_channels from public,anon,authenticated;
+grant select,insert(name) on public.user_channels to authenticated;
+drop policy if exists read_own on public.user_channels;
+drop policy if exists insert_own on public.user_channels;
+create policy read_own on public.user_channels for select to authenticated using (user_id=(select auth.uid()));
+create policy insert_own on public.user_channels for insert to authenticated with check (user_id=(select auth.uid()));
+
+-- Tận dụng những tên kênh người dùng đã lưu trước khi có danh sách riêng.
+insert into public.user_channels(user_id,name)
+select user_id,channel from public.reminder_rules where lower(channel) not in ('teams','slack')
+order by created_at,id on conflict do nothing;
+
+create or replace function public.remember_channel(p_name text) returns text
+language plpgsql security invoker set search_path='' as $$
+declare canonical text;
+begin
+  insert into public.user_channels(name) values(btrim(p_name)) on conflict do nothing;
+  select name into strict canonical from public.user_channels
+    where user_id=auth.uid() and name_key=lower(btrim(p_name));
+  return canonical;
+end $$;
+revoke all on function public.remember_channel(text) from public,anon;
+grant execute on function public.remember_channel(text) to authenticated;
+
 commit;

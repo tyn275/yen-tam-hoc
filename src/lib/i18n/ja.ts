@@ -64,6 +64,8 @@ export const ja: Dictionary = {
     },
   },
   reminders: {
+    channelLoadError: "保存したチャンネルを読み込めませんでした。",
+    channelSaveError: "チャンネルを保存できませんでした。もう一度お試しください。",
     customChannel: "その他のチャンネル名",
     addChannel: "チャンネルを追加",
     pickChannel: "チャンネルを選択するか、名前を入力してください。",

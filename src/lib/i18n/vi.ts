@@ -62,6 +62,8 @@ export const vi = {
     },
   },
   reminders: {
+    channelLoadError: "Chưa tải được danh sách kênh đã lưu.",
+    channelSaveError: "Chưa lưu được kênh. Vui lòng thử lại.",
     customChannel: "Tên kênh khác",
     addChannel: "Thêm kênh",
     pickChannel: "Chọn hoặc nhập ít nhất một kênh.",

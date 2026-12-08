@@ -54,6 +54,8 @@ test('Schema chạy lại được; nhắc hạn theo từng thiết bị, đổ
     await db.exec("select upsert_push_subscription('https://web.push.apple.com/test','a','b')")
     const edited = await db.query("select channel from edit_reminder_channels((select id from reminder_rules limit 1),array['Slack','Nhóm ITSS'],'daily','{}','15:00')")
     assert.deepEqual(edited.rows.map(row=>row.channel),['Slack','Nhóm ITSS'])
+    await db.exec("select remember_channel('Nhóm A'); select remember_channel(' nhóm a ')")
+    assert.deepEqual((await db.query("select name from user_channels where name_key=lower('Nhóm A')")).rows,[{name:'Nhóm A'}])
     const claim=async()=> (await db.query('select * from claim_task_deliveries()')).rows
     assert.equal((await claim()).length,0)
     await db.exec("update tasks set important=true,remind_minutes=15")
