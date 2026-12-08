@@ -1,6 +1,20 @@
 import type { Dictionary } from './vi'
 
 export const ja: Dictionary = {
+  account: {
+  "title": "アカウント",
+  "notifications": "通知",
+  "allowed": "この端末の通知はオンです",
+  "disabled": "この端末の通知はオフです",
+  "on": "オン",
+  "off": "オフ",
+  "hint": "ここをタップして通知をオンにしてください",
+  "dismiss": "ヒントを閉じる",
+  "name": "氏名",
+  "email": "メールアドレス",
+  "saveError": "氏名を保存できませんでした。もう一度お試しください。",
+  "pushError": "通知設定を更新できませんでした。もう一度お試しください。"
+},
   app: {
     name: '安心して学ぶ',
     tagline: 'お知らせを見逃さず、安心して学ぶ',

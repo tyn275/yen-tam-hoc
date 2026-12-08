@@ -11,7 +11,6 @@ import {
   formatTodayHeading,
   formatWeekdayShort,
 } from '../../lib/i18n/format'
-import { PushSettingsCard } from './PushSettingsCard'
 import {
   computeClientNextReminder,
   deleteReminderRule,
@@ -150,7 +149,7 @@ export function RemindersPage({
             <div className="highlight-value">{nextDisplay}</div>
           </Card>
 
-          <PushSettingsCard />
+
 
           {rules.length === 0 ? (
             <EmptyState icon="⏰" message={dict.reminders.emptyRules} />

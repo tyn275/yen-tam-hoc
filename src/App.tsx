@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { Session } from '@supabase/supabase-js'
+import type { Session, User } from '@supabase/supabase-js'
 import { AppShell, type MainTab } from './components/AppShell'
 import { LoadingState } from './components/StateView'
 import { ToastProvider, useToast } from './components/Toast'
@@ -66,7 +66,8 @@ function buildUrl(route: RouteState) {
   return query ? `${window.location.pathname}?${query}` : window.location.pathname
 }
 
-function AuthenticatedWorkspace({ userId }: { userId: string }) {
+function AuthenticatedWorkspace({ user }: { user: User }) {
+  const userId = user.id
   const { dict } = useI18n()
   const { showToast } = useToast()
   const [route, setRoute] = useState<RouteState>(parseUrlRoute)
@@ -176,6 +177,7 @@ function AuthenticatedWorkspace({ userId }: { userId: string }) {
         navigate({ kind: 'tab', tab })
       }}
       onBack={isSubScreen ? handleBackFromSubScreen : undefined}
+      user={user}
       onSignOut={handleSignOut}
       dueCount={dueCount}
     >
@@ -277,7 +279,7 @@ function AppContent() {
     )
   }
 
-  return <AuthenticatedWorkspace key={session.user.id} userId={session.user.id} />
+  return <AuthenticatedWorkspace key={session.user.id} user={session.user} />
 }
 
 export function App() {

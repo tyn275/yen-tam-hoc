@@ -1,4 +1,18 @@
 export const vi = {
+  account: {
+  "title": "Tài khoản",
+  "notifications": "Thông báo",
+  "allowed": "Đã cho phép thông báo trên thiết bị này",
+  "disabled": "Chưa bật thông báo trên thiết bị này",
+  "on": "Bật",
+  "off": "Tắt",
+  "hint": "Hãy bấm vào đây để bật thông báo",
+  "dismiss": "Đóng gợi ý",
+  "name": "Họ và tên",
+  "email": "Email",
+  "saveError": "Chưa lưu được tên. Vui lòng thử lại.",
+  "pushError": "Chưa cập nhật được thông báo. Vui lòng thử lại."
+},
   app: {
     name: 'Yên Tâm Học',
     tagline: 'Không bỏ lỡ thông báo, nhẹ lòng học tập',

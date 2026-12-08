@@ -859,3 +859,26 @@ select:focus-visible {
 
 dialog.dialog-card { margin: auto; color: inherit; border: 0; }
 dialog::backdrop { background: rgb(18 42 65 / 40%); }
+
+/* Dành một hàng cho gợi ý để nút thêm lịch luôn có thể chạm được. */
+.top-bar:has(.top-bar-right > :not([hidden]) .account-tip) { margin-bottom: 2.6rem; }
+.account-area { position: relative; }
+.account-avatar { width:44px; height:44px; display:grid; place-items:center; border:0; background:none; cursor:pointer; }
+.account-avatar span { display:grid; place-items:center; border-radius:50%; width:30px; height:30px; background:#d4eadd; color:#245d43; font:700 .75rem system-ui; }
+.account-menu,.account-tip { position:absolute; top:calc(100% + 3px); right:0; z-index:15; }
+.account-tip { display:flex; gap:3px; align-items:center; background:#224565; color:white; width:max-content; max-width:calc(100vw - 32px); border-radius:9px; padding:2px 4px 2px 10px; font-size:.75rem; }
+.account-tip::before,.account-menu::before { content:""; position:absolute; right:18px; top:-4px; width:8px; height:8px; background:inherit; transform:rotate(45deg); }
+.account-tip button { background:none; color:white; border:0; min-height:28px; min-width:28px; cursor:pointer; }
+.account-menu { width:max-content; min-width:min(220px,calc(100vw - 32px)); max-width:min(360px,calc(100vw - 32px)); padding:3px 12px; background:white; border-radius:15px; box-shadow:0 6px 22px #18385830; }
+.account-menu button { font:inherit; cursor:pointer; }
+.account-item { width:100%; min-height:42px; display:flex; justify-content:space-between; align-items:center; background:none; color:var(--ink); padding:0; border:0; }
+.account-push { display:flex; justify-content:space-between; align-items:center; gap:8px; border-block:1px solid var(--border,#dee7ef); padding:8px 0; }
+.account-push strong,.account-push small { display:block; }
+.account-push small { font-size:.6875rem; color:var(--sub); line-height:1.4; }
+.account-push button { border:0; border-radius:14px; padding:6px 10px; min-height:36px; flex:none; }
+.account-push .turn-on { color:#184d78; background:#dbeafb; }
+.account-push .turn-off { color:#9b2e39; background:#ffe2e5; }
+.account-signout { color:#92363b; }
+.account-profile { position:fixed; inset:0; margin:auto; box-sizing:border-box; width:min(272px,calc(100% - 32px)); padding:16px; border:0; border-radius:16px; color:var(--ink); }
+.account-profile::backdrop { background:#17283855; }
+.profile-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:10px; }

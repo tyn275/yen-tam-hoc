@@ -1,10 +1,13 @@
 import type { ReactNode } from 'react'
+import type { User } from '@supabase/supabase-js'
+import { AccountMenu } from '../features/auth/AccountMenu'
 import { LanguageSwitcher } from './LanguageSwitcher'
 import { useI18n } from '../lib/i18n'
 
 export type MainTab = 'reminders' | 'tasks' | 'progress'
 
 export function AppShell({
+  user,
   activeTab,
   onSelectTab,
   onBack,
@@ -12,6 +15,7 @@ export function AppShell({
   dueCount = 0,
   children,
 }: {
+  user?: User
   activeTab?: MainTab
   onSelectTab?: (tab: MainTab) => void
   onBack?: () => void
@@ -39,11 +43,7 @@ export function AppShell({
         </div>
         <div className="top-bar-right">
           <LanguageSwitcher />
-          {onSignOut && !onBack && (
-            <button type="button" className="signout-btn" onClick={onSignOut}>
-              {dict.app.signOut}
-            </button>
-          )}
+          {user && onSignOut && <div hidden={Boolean(onBack)}><AccountMenu user={user} onSignOut={onSignOut} /></div>}
         </div>
       </header>
 
