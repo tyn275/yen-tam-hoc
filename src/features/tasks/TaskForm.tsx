@@ -1,3 +1,4 @@
+import { RequiredMark } from '../../components/RequiredMark'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { TaskDatePicker } from './TaskDatePicker'
 import { Button } from '../../components/Button'
@@ -204,7 +205,7 @@ export function TaskForm({
 
       <Card className="stack">
         <label className="field-label">
-          <span>{dict.tasks.titleField} <span className="task-required" aria-hidden="true">*</span></span>
+          <span>{dict.tasks.titleField}<RequiredMark /></span>
           <input
             {...fieldProps("title")}
             required
@@ -244,7 +245,7 @@ export function TaskForm({
           />
         </label>
         <label className="reminder-toggle"><input type="checkbox" checked={remind} onChange={() => change({ remind: !remind })} /> {dict.tasks.reminderToggle}</label>
-        {remind && <div className="field-label">{dict.tasks.reminderDate}
+        {remind && <div className="field-label"><span>{dict.tasks.reminderDate}<RequiredMark /></span>
           <TaskDatePicker {...fieldProps("reminder")} label={dict.tasks.reminderDate} value={reminderLocal} min={minimum} max={dueLocal || undefined} onChange={v=>selectTime('reminder',v)} />
           {validationHint("reminder")}
         </div>}

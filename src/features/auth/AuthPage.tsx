@@ -1,3 +1,4 @@
+import { RequiredMark } from '../../components/RequiredMark'
 import { useState, type FormEvent } from 'react'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
@@ -131,7 +132,7 @@ export function AuthPage() {
 
             {register && (
               <label className="field-label">
-                {dict.auth.fullName}
+                <span>{dict.auth.fullName}<RequiredMark /></span>
                 <input
                   {...fieldAttributes('full_name')}
                   autoComplete="name"
@@ -143,7 +144,7 @@ export function AuthPage() {
             )}
 
             <label className="field-label">
-              {dict.auth.email}
+              <span>{dict.auth.email}<RequiredMark /></span>
               <input
                 {...fieldAttributes('email')}
                 type="email"
@@ -158,7 +159,7 @@ export function AuthPage() {
             </label>
 
             <label className="field-label">
-              {dict.auth.password}
+              <span>{dict.auth.password}<RequiredMark /></span>
               <input
                 {...fieldAttributes('password')}
                 type="password"

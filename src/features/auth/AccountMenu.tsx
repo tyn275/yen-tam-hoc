@@ -1,3 +1,4 @@
+import { RequiredMark } from '../../components/RequiredMark'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { useI18n } from '../../lib/i18n'
@@ -101,7 +102,7 @@ export function AccountMenu({ user, onSignOut }: { user: User; onSignOut: () => 
     <dialog ref={profile} className="account-profile" aria-labelledby="account-title"
       onCancel={event => { if (saving) event.preventDefault() }} onClose={() => avatar.current?.focus()}>
       <form onSubmit={save} className="stack-sm"><h2 id="account-title">{text.title}</h2>
-        <label className="field-label">{text.name}<input required maxLength={120} autoComplete="name" value={name} onChange={e=>setName(e.target.value)} /></label>
+        <label className="field-label"><span>{text.name}<RequiredMark /></span><input required maxLength={120} autoComplete="name" value={name} onChange={e=>setName(e.target.value)} /></label>
         <div><small>{text.email}</small><p>{user.email}</p></div>
         {saveError && <p role="alert">{text.saveError}</p>}
         <div className="profile-actions"><button type="button" className="btn btn-secondary" disabled={saving} onClick={()=>profile.current?.close()}>{dict.app.cancel}</button>

@@ -1,3 +1,4 @@
+import { RequiredMark } from '../../components/RequiredMark'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
@@ -148,7 +149,7 @@ export function ReminderForm({
 
       <Card className="stack">
         <fieldset className="field-group">
-          <legend className="field-legend">{dict.reminders.channelLabel}</legend>
+          <legend className="field-legend"><span>{dict.reminders.channelLabel}<RequiredMark /></span></legend>
           <div className="row-wrap">
             {Array.from(new Set(['Teams','Slack',...saved,...channels])).map(item => (
               <Button
@@ -173,7 +174,7 @@ export function ReminderForm({
           <input maxLength={300} value={content} onChange={e => setContent(e.target.value)} />
         </label>
         <fieldset className="field-group">
-          <legend className="field-legend">{dict.reminders.timeLabel}</legend>
+          <legend className="field-legend"><span>{dict.reminders.timeLabel}<RequiredMark /></span></legend>
           <div className="stack-sm">
             {times.map((time, index) => (
               <div className="time-row" key={index}>
@@ -221,7 +222,7 @@ export function ReminderForm({
         </fieldset>
 
         <fieldset className="field-group">
-          <legend className="field-legend">{dict.reminders.repeatLabel}</legend>
+          <legend className="field-legend"><span>{dict.reminders.repeatLabel}<RequiredMark /></span></legend>
           <div className="row-wrap">
             <Button
               variant="chip"
@@ -248,7 +249,7 @@ export function ReminderForm({
 
         {mode === 'weekly' && (
           <fieldset className="field-group">
-            <legend className="field-legend">{dict.reminders.weekdaysLabel}</legend>
+            <legend className="field-legend"><span>{dict.reminders.weekdaysLabel}<RequiredMark /></span></legend>
             <div className="weekday-grid">
               {ISO_WEEKDAYS.map(day => (
                 <Button
@@ -263,7 +264,7 @@ export function ReminderForm({
             </div>
           </fieldset>
         )}
-        <label className="field-label">{dict.reminders.startDate}
+        <label className="field-label"><span>{dict.reminders.startDate}{(!initialRule || Boolean(ends)) && <RequiredMark />}</span>
           <input type="date" min={starts && starts === initialRule?.starts_on && starts < today ? undefined : today} onFocus={() => setToday(vietnamToday())} required={!initialRule || Boolean(ends)} value={starts} onChange={e => selectDate('start', e.target.value)} />
         </label>
         <label className="field-label">{dict.reminders.endDate}
@@ -283,7 +284,7 @@ export function ReminderForm({
     <dialog className="account-profile" ref={dialog} aria-labelledby="add-channel-title" onCancel={e => {if(adding)e.preventDefault()}}>
       <form className="stack-sm" onSubmit={addChannel}>
         <h2 id="add-channel-title">{dict.reminders.addChannel}</h2>
-        <label className="field-label">{dict.reminders.customChannel}
+        <label className="field-label"><span>{dict.reminders.customChannel}<RequiredMark /></span>
           <input autoFocus required maxLength={80} value={draft} onChange={e => setDraft(e.target.value)} />
         </label>
         {addError && <InlineAlert tone="error">{dict.reminders.channelSaveError}</InlineAlert>}

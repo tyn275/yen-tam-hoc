@@ -925,7 +925,7 @@ dialog::backdrop { background: rgb(18 42 65 / 40%); }
 .btn-chip.add-channel-chip { background:#eef0f3; border-color:#dce1e7; color:#435267; }
 .field-group .btn-chip { max-width:100%; overflow-wrap:anywhere; }
 
-.task-required {
+.required-mark {
   color: #b32839;
 }
 
