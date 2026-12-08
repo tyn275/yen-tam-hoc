@@ -33,8 +33,8 @@ export function TaskDatePicker({ label, value, min, max, onChange, ...field }: P
   function choose(candidate: string) {
     setSelected(candidate < min ? min : max && candidate > max ? max : candidate)
   }
-  const stamp = value && new Date(value + ':00Z')
-  const display = stamp ? new Intl.DateTimeFormat(locale, {dateStyle:'short', timeStyle:'short', timeZone:'UTC', hour12:false}).format(stamp) : '—'
+  const [datePart, timePart] = value.split('T')
+  const display = timePart ? timePart + ' ' + datePart.split('-').reverse().join('/') : 'hh:mm dd/mm/yyyy'
   return <>
     <button type="button" className="date-trigger" {...field} aria-label={label + ' · ' + display} onClick={opening}>{display}</button>
     <dialog className="account-profile task-calendar" ref={dialog} aria-label={label}>
