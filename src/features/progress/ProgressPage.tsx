@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Card } from '../../components/Card'
 import { ProgressBar } from '../../components/ProgressBar'
 import { ErrorState, LoadingState } from '../../components/StateView'
@@ -47,45 +47,34 @@ function BadgeRow({
   )
 }
 
+// Chỉ giữ kết quả gần nhất trong bộ nhớ, gắn với tài khoản đã tải.
+let lastProgress: { userId: string; data: ProgressSnapshot } | null = null
+
 export function ProgressPage({ userId }: { userId: string }) {
   const { dict } = useI18n()
-  const [snapshot, setSnapshot] = useState<ProgressSnapshot | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-
-  const loadProgress = useCallback(async () => {
-    setLoading(true)
-    setError('')
-    try {
-      const data = await fetchProgressSnapshot(userId)
-      setSnapshot(data)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : dict.auth.notices.unknown)
-    } finally {
-      setLoading(false)
-    }
-  }, [userId, dict])
+  const [result, setResult] = useState(() => lastProgress)
+  const [attempt, setAttempt] = useState(0)
+  const [failed, setFailed] = useState(false)
+  const snapshot = result?.userId === userId ? result.data : null
 
   useEffect(() => {
-    void loadProgress()
-  }, [loadProgress])
+    let active = true
+    setFailed(false)
+    fetchProgressSnapshot(userId).then(data => {
+      if (!active) return
+      lastProgress = { userId, data }
+      setResult(lastProgress)
+    }).catch(() => { if (active) setFailed(true) })
+    return () => { active = false }
+  }, [userId, attempt])
 
-  if (loading) {
-    return (
-      <div className="stack">
-        <h1>{dict.progress.pageTitle}</h1>
-        <LoadingState />
-      </div>
-    )
-  }
-
-  if (error || !snapshot) {
-    return (
-      <div className="stack">
-        <h1>{dict.progress.pageTitle}</h1>
-        <ErrorState message={error || dict.auth.notices.unknown} onRetry={loadProgress} />
-      </div>
-    )
+  const retry = () => { setFailed(false); setAttempt(value => value + 1) }
+  const errorNotice = failed && <ErrorState message={dict.auth.notices.unknown} onRetry={retry} />
+  if (!snapshot) {
+    return <div className="stack">
+      <h1>{dict.progress.pageTitle}</h1>
+      {errorNotice || <LoadingState />}
+    </div>
   }
 
   const maxWeeklyXp = Math.max(
@@ -97,6 +86,7 @@ export function ProgressPage({ userId }: { userId: string }) {
     <div className="stack">
       <h1>{dict.progress.pageTitle}</h1>
 
+      {errorNotice}
       <Card className="stack-sm">
         <h2>{dict.progress.thisWeekSection}</h2>
         <div className="xp-headline">
