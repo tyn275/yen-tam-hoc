@@ -18,6 +18,7 @@ interface Draft {
   important: boolean
   remind: boolean
   reminderLocal: string
+  automaticReminder?: boolean
 }
 
 function readDraft(key: string, initial: Draft): Draft {
@@ -62,10 +63,19 @@ export function TaskForm({
     setDraft(previous => ({ ...previous, ...patch }))
     setError(null)
   }
+  function defaultReminder(deadline: string) {
+    const due = fromVietnamDateTimeLocalValue(deadline)
+    return due ? toVietnamDateTimeLocalValue(new Date(Date.parse(due) - 3600000).toISOString()) : ''
+  }
+  const automaticReminder = draft.automaticReminder ?? !reminderLocal
+  function changeDeadline(deadline: string) {
+    change(remind && automaticReminder
+      ? { dueLocal: deadline, reminderLocal: defaultReminder(deadline), automaticReminder: true }
+      : { dueLocal: deadline })
+  }
   function toggleReminder() {
-    const due = fromVietnamDateTimeLocalValue(dueLocal)
-    change({ remind: !remind, reminderLocal: !remind && due
-      ? toVietnamDateTimeLocalValue(new Date(Date.parse(due) - 3600000).toISOString()) : reminderLocal })
+    change({ remind: !remind, automaticReminder,
+      reminderLocal: !remind && automaticReminder ? defaultReminder(dueLocal) : reminderLocal })
   }
   async function enablePush() {
     setBusy(true)
@@ -150,7 +160,7 @@ export function TaskForm({
             type="datetime-local"
             value={dueLocal}
             onChange={event => {
-              change({ dueLocal: event.target.value })
+              changeDeadline(event.target.value)
             }}
           />
         </label>
@@ -158,7 +168,7 @@ export function TaskForm({
         <label className="reminder-toggle"><input type="checkbox" checked={remind} onChange={toggleReminder} /> {dict.tasks.reminderToggle}</label>
         {remind && <label className="field-label">{dict.tasks.reminderDate}
           <input type="datetime-local" value={reminderLocal} max={dueLocal || undefined}
-            onChange={event => change({ reminderLocal: event.target.value })} />
+            onChange={event => change({ reminderLocal: event.target.value, automaticReminder: !event.target.value })} />
         </label>}
         <Button variant="chip" active={important} onClick={() => change({ important: !important })}>{important ? '★' : '☆'} {dict.tasks.important}</Button>
         <label className="field-label">
