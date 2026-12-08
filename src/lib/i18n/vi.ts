@@ -12,7 +12,7 @@ export const vi = {
     delete: 'Xóa',
     confirmDelete: 'Xác nhận xóa',
     signOut: 'Đăng xuất',
-    InstallHintIos: 'Trên iPhone: bấm Chia sẻ → Thêm vào Màn hình chính để nhận thông báo đẩy.',
+    installHintIos: 'Trên iPhone: bấm Chia sẻ → Thêm vào Màn hình chính để nhận thông báo đẩy.',
   },
   nav: {
     mainLabel: 'Điều hướng chính',
@@ -48,6 +48,7 @@ export const vi = {
     },
   },
   reminders: {
+    duplicateRule: "Lịch nhắc này đã tồn tại.",
     pageTitle: 'Lịch nhắc',
     todayTitle: 'Hôm nay',
     addButton: 'Thêm lịch nhắc',
@@ -109,6 +110,9 @@ export const vi = {
     backToReminders: 'Về lịch nhắc',
   },
   tasks: {
+    important: "Quan trọng", remindBefore: "Nhắc trước hạn",
+    remindOptions: ["Không nhắc","15 phút","1 giờ","1 ngày"],
+    reminderTime: "Sẽ nhắc lúc", pastReminder: "Mốc nhắc đã qua. Chọn khoảng ngắn hơn hoặc tắt nhắc.", enablePush: "Bật thông báo trên thiết bị này để nhận nhắc trước hạn.",
     pageTitle: 'Nhiệm vụ',
     addButton: 'Thêm nhiệm vụ',
     createTitle: 'Thêm nhiệm vụ',
@@ -168,46 +172,6 @@ export const vi = {
   },
 }
 
-export type Dictionary = {
-  app: { [K in keyof typeof vi.app]: string }
-  nav: { [K in keyof typeof vi.nav]: string }
-  auth: {
-    [K in Exclude<keyof typeof vi.auth, 'notices'>]: string
-  } & {
-    notices: { [K in keyof typeof vi.auth.notices]: string }
-  }
-  reminders: {
-    [K in Exclude<keyof typeof vi.reminders, 'confirmedPeaceBanner' | 'deleteDialogBody'>]: string
-  } & {
-    confirmedPeaceBanner: (nextText: string) => string
-    deleteDialogBody: (summary: string) => string
-  }
-  confirm: {
-    [K in Exclude<keyof typeof vi.confirm, 'confirmedAtLabel' | 'openChannelApp'>]: string
-  } & {
-    confirmedAtLabel: (timeText: string) => string
-    openChannelApp: (channel: string) => string
-  }
-  tasks: {
-    [K in Exclude<keyof typeof vi.tasks, 'deleteDialogBody'>]: string
-  } & {
-    deleteDialogBody: (title: string) => string
-  }
-  progress: {
-    [K in Exclude<
-      keyof typeof vi.progress,
-      'levelLabel' | 'nextLevelHint' | 'weeksAgoShort' | 'streakUnit' | 'earlyUnit'
-    >]: string
-  } & {
-    levelLabel: (level: number) => string
-    nextLevelHint: (nextLevel: number, neededXp: number) => string
-    weeksAgoShort: (weeksAgo: number) => string
-    streakUnit: (current: number, target: number) => string
-    earlyUnit: (current: number, target: number) => string
-  }
-  time: {
-    today: string
-    tomorrow: string
-    weekdaysShort: readonly [string, string, string, string, string, string, string]
-  }
+export type Dictionary = Omit<typeof vi, 'time'> & {
+  time: Omit<typeof vi.time, 'weekdaysShort'> & { weekdaysShort: readonly string[] }
 }

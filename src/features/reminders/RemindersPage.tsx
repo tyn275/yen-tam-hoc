@@ -28,14 +28,12 @@ export function RemindersPage({
   onOpenCreate,
   onOpenEdit,
   onOpenConfirm,
-  onDueCountChange,
 }: {
   userId: string
   showPeaceBanner?: boolean
   onOpenCreate: () => void
   onOpenEdit: (rule: ReminderRule) => void
   onOpenConfirm: (occurrenceId: string) => void
-  onDueCountChange?: (count: number) => void
 }) {
   const { dict, language } = useI18n()
   const { showToast } = useToast()
@@ -59,13 +57,12 @@ export function RemindersPage({
       setRules(loadedRules)
       setDueOccurrences(occ.dueOccurrences)
       setUpcomingOccurrences(occ.upcomingOccurrences)
-      onDueCountChange?.(occ.dueOccurrences.length)
     } catch (err) {
       setError(err instanceof Error ? err.message : dict.auth.notices.unknown)
     } finally {
       setLoading(false)
     }
-  }, [userId, dict, onDueCountChange])
+  }, [userId, dict])
 
   useEffect(() => {
     void loadData()

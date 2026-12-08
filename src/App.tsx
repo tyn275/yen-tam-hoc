@@ -8,16 +8,17 @@ import { ProgressPage } from './features/progress/ProgressPage'
 import { ConfirmReminderView } from './features/reminders/ConfirmReminderView'
 import { ReminderForm } from './features/reminders/ReminderForm'
 import { RemindersPage } from './features/reminders/RemindersPage'
-import { syncDevicePushLocale } from './features/reminders/pushNotifications'
-import type { ReminderRule } from './features/reminders/reminders'
+import { disableDevicePush, syncDevicePushLocale } from './features/reminders/pushNotifications'
+import { listReminderRules, type ReminderRule } from './features/reminders/reminders'
 import { TaskForm } from './features/tasks/TaskForm'
 import { TasksPage } from './features/tasks/TasksPage'
-import type { TaskItem } from './features/tasks/tasks'
+import { listTasks, type TaskItem } from './features/tasks/tasks'
 import { LanguageProvider, useI18n } from './lib/i18n'
 import { supabase } from './lib/supabase'
 
 type RouteState =
-  | { kind: 'tab'; tab: MainTab }
+  | { kind: 'tab'; tab: MainTab; taskId?: string }
+  | { kind: 'restore-edit'; tab: 'tasks' | 'reminders'; id: string }
   | { kind: 'reminder-form'; rule: ReminderRule | null }
   | { kind: 'confirm-reminder'; occurrenceId: string }
   | { kind: 'task-form'; task: TaskItem | null }
@@ -31,21 +32,35 @@ function parseUrlRoute(): RouteState {
   const tabParam = params.get('tab')
   const tab: MainTab =
     tabParam === 'tasks' || tabParam === 'progress' ? tabParam : 'reminders'
-  return { kind: 'tab', tab }
+  if (params.get('form') === 'new') return tab === 'tasks'
+    ? { kind: 'task-form', task: null } : { kind: 'reminder-form', rule: null }
+  if (params.get('form') === 'edit' && params.get('id') && tab !== 'progress') {
+    return { kind: 'restore-edit',tab,id:params.get('id')! }
+  }
+  if (params.has('form')) {
+    params.delete('form')
+    window.history.replaceState(null, '', '?' + params.toString())
+  }
+  return { kind: 'tab', tab, taskId: params.get('task') ?? undefined }
 }
 
 function buildUrl(route: RouteState) {
   const params = new URLSearchParams()
-  if (route.kind === 'confirm-reminder') {
+  if (route.kind === 'restore-edit') {
+    params.set('tab',route.tab); params.set('form','edit'); params.set('id',route.id)
+  } else if (route.kind === 'confirm-reminder') {
     params.set('confirm', route.occurrenceId)
   } else if (route.kind === 'reminder-form') {
     params.set('tab', 'reminders')
     params.set('form', route.rule ? 'edit' : 'new')
+    if (route.rule) params.set('id',route.rule.id)
   } else if (route.kind === 'task-form') {
     params.set('tab', 'tasks')
     params.set('form', route.task ? 'edit' : 'new')
+    if (route.task) params.set('id',route.task.id)
   } else if (route.tab !== 'reminders') {
     params.set('tab', route.tab)
+    if (route.taskId) params.set('task',route.taskId)
   }
   const query = params.toString()
   return query ? `${window.location.pathname}?${query}` : window.location.pathname
@@ -63,11 +78,30 @@ function AuthenticatedWorkspace({ userId }: { userId: string }) {
     if (replace) {
       window.history.replaceState(null, '', url)
     } else {
-      window.history.pushState(null, '', url)
+      window.history.pushState({ fromApp: true }, '', url)
     }
     setRoute(next)
     window.scrollTo(0, 0)
   }, [])
+
+  useEffect(() => {
+    if (route.kind !== 'restore-edit') return
+    let active = true
+    async function restore(tab: 'tasks' | 'reminders', id: string) {
+      try {
+        if (tab === 'tasks') {
+          const [task] = await listTasks(userId,id)
+          if (active && task) { setRoute({kind:'task-form',task}); return }
+        } else {
+          const rule = (await listReminderRules(userId)).find(item => item.id === id)
+          if (active && rule) { setRoute({kind:'reminder-form',rule}); return }
+        }
+      } catch { if (active) showToast(dict.auth.notices.unknown) }
+      if (active) navigate({kind:'tab',tab},true)
+    }
+    void restore(route.tab,route.id)
+    return () => {active=false}
+  }, [route,userId,navigate,dict,showToast])
 
   // Đồng bộ nút Back vật lý của điện thoại / trình duyệt để không bị thoát PWA khi đang ở màn hình con.
   useEffect(() => {
@@ -78,20 +112,44 @@ function AuthenticatedWorkspace({ userId }: { userId: string }) {
     return () => window.removeEventListener('popstate', handlePopState)
   }, [])
 
-  // Nhận thông điệp từ Service Worker khi người dùng chạm thông báo lúc ứng dụng đang mở sẵn.
+  useEffect(() => {
+    let active = true
+    async function refresh() {
+      try {
+        const now = Date.now()
+        const { count, error } = await supabase.from('reminder_occurrences')
+          .select('id',{ count:'exact', head:true }).eq('user_id',userId)
+          .is('cancelled_at',null).is('confirmed_at',null)
+          .lte('scheduled_at',new Date(now).toISOString()).gte('scheduled_at',new Date(now-48*3600000).toISOString())
+        if (active && !error) setDueCount(count ?? 0)
+      } catch { /* Giữ số hiện tại khi mạng tạm thời gián đoạn. */ }
+    }
+    void refresh()
+    const timer = window.setInterval(refresh, 60000)
+    window.addEventListener('focus',refresh)
+    return () => { active = false; clearInterval(timer); window.removeEventListener('focus',refresh) }
+  }, [userId, route])
+
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return
-    function handleServiceWorkerMessage(event: MessageEvent) {
-      const data = event.data as { type?: string; occurrenceId?: string } | null
-      if (data?.type === 'OPEN_CONFIRM' && data.occurrenceId) {
-        navigate({ kind: 'confirm-reminder', occurrenceId: data.occurrenceId })
-      }
+    function openNotification(event: MessageEvent) {
+      if (event.data?.type !== 'OPEN_NOTIFICATION') return
+      const url = new URL(event.data.url,window.location.origin)
+      if (url.origin !== location.origin) return
+      const occurrenceId = url.searchParams.get('confirm')
+      const taskId = url.searchParams.get('task')
+      if (occurrenceId) navigate({kind:'confirm-reminder',occurrenceId})
+      else if (taskId) navigate({kind:'tab',tab:'tasks',taskId})
+      else return
+      event.ports[0]?.postMessage('opened')
     }
-    navigator.serviceWorker.addEventListener('message', handleServiceWorkerMessage)
-    return () => navigator.serviceWorker.removeEventListener('message', handleServiceWorkerMessage)
+    navigator.serviceWorker.addEventListener('message',openNotification)
+    return () => navigator.serviceWorker.removeEventListener('message',openNotification)
   }, [navigate])
 
   async function handleSignOut() {
+    try { await disableDevicePush() }
+    catch { showToast(dict.auth.notices.network); return }
     const result = await supabase.auth.signOut({ scope: 'local' })
     if (result.error) {
       showToast(result.error.message)
@@ -102,7 +160,8 @@ function AuthenticatedWorkspace({ userId }: { userId: string }) {
   const activeTab: MainTab | undefined = route.kind === 'tab' ? route.tab : undefined
 
   function handleBackFromSubScreen() {
-    if (route.kind === 'task-form') {
+    if (window.history.state?.fromApp) { window.history.back(); return }
+    if (route.kind === 'task-form' || (route.kind === 'restore-edit' && route.tab === 'tasks')) {
       navigate({ kind: 'tab', tab: 'tasks' }, true)
     } else {
       navigate({ kind: 'tab', tab: 'reminders' }, true)
@@ -120,13 +179,14 @@ function AuthenticatedWorkspace({ userId }: { userId: string }) {
       onSignOut={handleSignOut}
       dueCount={dueCount}
     >
+      {route.kind === 'restore-edit' && <LoadingState />}
       {route.kind === 'reminder-form' && (
-        <ReminderForm
+        <ReminderForm userId={userId}
           initialRule={route.rule}
           onCancel={handleBackFromSubScreen}
           onSaved={() => {
             showToast(dict.reminders.saveSuccess)
-            navigate({ kind: 'tab', tab: 'reminders' }, true)
+            handleBackFromSubScreen()
           }}
         />
       )}
@@ -139,7 +199,7 @@ function AuthenticatedWorkspace({ userId }: { userId: string }) {
             if (justConfirmed) {
               setShowPeaceBanner(true)
             }
-            navigate({ kind: 'tab', tab: 'reminders' }, true)
+            handleBackFromSubScreen()
           }}
         />
       )}
@@ -150,7 +210,7 @@ function AuthenticatedWorkspace({ userId }: { userId: string }) {
           onCancel={handleBackFromSubScreen}
           onSaved={() => {
             showToast(dict.tasks.saveSuccess)
-            navigate({ kind: 'tab', tab: 'tasks' }, true)
+            handleBackFromSubScreen()
           }}
         />
       )}
@@ -159,7 +219,6 @@ function AuthenticatedWorkspace({ userId }: { userId: string }) {
         <RemindersPage
           userId={userId}
           showPeaceBanner={showPeaceBanner}
-          onDueCountChange={setDueCount}
           onOpenCreate={() => {
             setShowPeaceBanner(false)
             navigate({ kind: 'reminder-form', rule: null })
@@ -177,6 +236,7 @@ function AuthenticatedWorkspace({ userId }: { userId: string }) {
 
       {route.kind === 'tab' && route.tab === 'tasks' && (
         <TasksPage
+          selectedId={route.taskId}
           userId={userId}
           onOpenCreate={() => navigate({ kind: 'task-form', task: null })}
           onOpenEdit={task => navigate({ kind: 'task-form', task })}

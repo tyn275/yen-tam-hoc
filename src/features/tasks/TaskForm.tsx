@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { InlineAlert } from '../../components/InlineAlert'
@@ -8,6 +8,7 @@ import {
   toVietnamDateTimeLocalValue,
   toVietnamParts,
 } from '../../lib/i18n/format'
+import { inspectDevicePushStatus } from '../reminders/pushNotifications'
 import { createTask, updateTask, type TaskItem } from './tasks'
 
 function defaultTonightVietnamLocal() {
@@ -34,6 +35,17 @@ export function TaskForm({
   )
   const [subjectName, setSubjectName] = useState(initialTask?.subject_name ?? '')
   const [note, setNote] = useState(initialTask?.note ?? '')
+  const [pushEnabled,setPushEnabled] = useState<boolean | null>(null)
+  useEffect(() => {
+    let active=true
+    inspectDevicePushStatus().then(status => {if (active) setPushEnabled(status === 'enabled')})
+      .catch(() => {if (active) setPushEnabled(false)})
+    return () => {active=false}
+  }, [])
+  const [important, setImportant] = useState(initialTask?.important ?? false)
+  const [minutes, setMinutes] = useState<number | null>(() => initialTask ? initialTask.remind_minutes :
+    Date.parse(fromVietnamDateTimeLocalValue(dueLocal) ?? '') > Date.now() + 3600000 ? 60 : null)
+  const notifyAt = minutes === null ? null : Date.parse(fromVietnamDateTimeLocalValue(dueLocal) ?? '') - minutes * 60000
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -53,12 +65,17 @@ export function TaskForm({
       return
     }
 
+    if (notifyAt !== null && notifyAt <= Date.now() &&
+        !(initialTask?.due_at && Date.parse(initialTask.due_at) === Date.parse(dueAtIso) && initialTask.remind_minutes === minutes)) {
+      setError(dict.tasks.pastReminder)
+      return
+    }
     setBusy(true)
     setError('')
     try {
       const payload = {
         title: trimmedTitle,
-        dueAtIso,
+        dueAtIso, important, remindMinutes: minutes,
         subjectName,
         note,
       }
@@ -105,6 +122,14 @@ export function TaskForm({
           />
         </label>
 
+        <label className="field-label">{dict.tasks.remindBefore}
+          <select value={minutes ?? ''} onChange={e => setMinutes(e.target.value ? Number(e.target.value) : null)}>
+            {['', '15', '60', '1440'].map((v,i) => <option value={v} key={v}>{dict.tasks.remindOptions[i]}</option>)}
+          </select>
+        </label>
+        {notifyAt !== null && Number.isFinite(notifyAt) && <small>{dict.tasks.reminderTime} {toVietnamDateTimeLocalValue(new Date(notifyAt).toISOString()).replace('T',' ')}</small>}
+        {minutes !== null && pushEnabled === false && <small>{dict.tasks.enablePush}</small>}
+        <Button variant="chip" active={important} onClick={() => setImportant(!important)}>{important ? '★' : '☆'} {dict.tasks.important}</Button>
         <label className="field-label">
           {dict.tasks.subjectField}
           <input

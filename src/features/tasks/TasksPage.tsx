@@ -18,7 +18,9 @@ export function TasksPage({
   userId,
   onOpenCreate,
   onOpenEdit,
+  selectedId,
 }: {
+  selectedId?: string
   userId: string
   onOpenCreate: () => void
   onOpenEdit: (task: TaskItem) => void
@@ -37,14 +39,14 @@ export function TasksPage({
     setLoading(true)
     setError('')
     try {
-      const items = await listTasks(userId)
+      const items = await listTasks(userId,selectedId)
       setTasks(items)
     } catch (err) {
       setError(err instanceof Error ? err.message : dict.auth.notices.unknown)
     } finally {
       setLoading(false)
     }
-  }, [userId, dict])
+  }, [userId, dict, selectedId])
 
   useEffect(() => {
     void loadTasks()
@@ -52,11 +54,13 @@ export function TasksPage({
 
   const filteredTasks = useMemo(() => {
     return tasks.filter(task => {
+      if (selectedId) return task.id === selectedId
+      if (filter === 'important') return task.important
       if (filter === 'pending') return !task.completed_at
       if (filter === 'completed') return Boolean(task.completed_at)
       return true
     })
-  }, [tasks, filter])
+  }, [tasks, filter, selectedId])
 
   async function handleToggleStatus(task: TaskItem) {
     if (togglingId) return
@@ -107,7 +111,7 @@ export function TasksPage({
         </Button>
       </div>
 
-      <div className="row-wrap" role="group" aria-label={dict.tasks.pageTitle}>
+      {!selectedId && <div className="row-wrap" role="group" aria-label={dict.tasks.pageTitle}>
         <Button
           variant="chip"
           active={filter === 'all'}
@@ -129,7 +133,8 @@ export function TasksPage({
         >
           {dict.tasks.filterCompleted}
         </Button>
-      </div>
+        <Button variant="chip" active={filter === 'important'} onClick={() => setFilter('important')}>★ {dict.tasks.important}</Button>
+      </div>}
 
       {loading ? (
         <LoadingState />
@@ -163,7 +168,7 @@ export function TasksPage({
                   )}
                 </div>
 
-                <div className="task-title">{task.title}</div>
+                <div className="task-title">{task.important && <span aria-label={dict.tasks.important}>⭐ </span>}{task.title}</div>
 
                 {task.note && <p style={{ fontSize: '0.88rem' }}>{task.note}</p>}
 

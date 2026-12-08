@@ -45,6 +45,12 @@ async function getServiceWorkerRegistration() {
   return navigator.serviceWorker.register('/sw.js')
 }
 
+function matchesKey(subscription: PushSubscription, key: string) {
+  const bytes = new Uint8Array(subscription.options.applicationServerKey ?? new ArrayBuffer(0))
+  const expected = urlBase64ToUint8Array(key)
+  return bytes.length === expected.length && expected.every((byte,i) => bytes[i] === byte)
+}
+
 export async function inspectDevicePushStatus(): Promise<PushUiStatus> {
   if (!isPushSupported()) return 'unsupported'
   const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined
@@ -54,7 +60,7 @@ export async function inspectDevicePushStatus(): Promise<PushUiStatus> {
 
   const registration = await getServiceWorkerRegistration()
   const subscription = await registration.pushManager.getSubscription()
-  if (!subscription) return 'disabled'
+  if (!subscription || !matchesKey(subscription,vapidPublicKey)) return 'disabled'
 
   const { data, error } = await supabase.rpc('get_push_subscription_status', {
     p_endpoint: subscription.endpoint,
@@ -77,6 +83,10 @@ export async function enableDevicePush(locale: Language): Promise<PushUiStatus> 
   await navigator.serviceWorker.ready
 
   let subscription = await registration.pushManager.getSubscription()
+  if (subscription && !matchesKey(subscription,vapidPublicKey)) {
+    await disableDevicePush()
+    subscription = null
+  }
   if (!subscription) {
     subscription = await registration.pushManager.subscribe({
       userVisibleOnly: true,
@@ -93,7 +103,7 @@ export async function enableDevicePush(locale: Language): Promise<PushUiStatus> 
     p_p256dh: p256dh,
     p_auth_key: authKey,
     p_locale: locale,
-    p_user_agent: navigator.userAgent,
+    p_user_agent: navigator.userAgent.slice(0,512),
   })
   if (error) throw error
 
@@ -108,8 +118,8 @@ export async function disableDevicePush(): Promise<PushUiStatus> {
     const { error } = await supabase.rpc('disable_push_subscription', {
       p_endpoint: subscription.endpoint,
     })
-    if (error) throw error
-    await subscription.unsubscribe()
+    const removed = await subscription.unsubscribe()
+    if (error && !removed) throw error
   }
   return 'disabled'
 }

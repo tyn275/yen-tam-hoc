@@ -5,6 +5,7 @@ import { InlineAlert } from '../../components/InlineAlert'
 import { useI18n } from '../../lib/i18n'
 import { formatWeekdayShort } from '../../lib/i18n/format'
 import {
+  listReminderRules,
   createReminderRules,
   updateReminderRule,
   type Channel,
@@ -15,10 +16,12 @@ import {
 const ISO_WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as const
 
 export function ReminderForm({
+  userId,
   initialRule,
   onSaved,
   onCancel,
 }: {
+  userId: string
   initialRule: ReminderRule | null
   onSaved: (savedRules: ReminderRule[]) => void
   onCancel: () => void
@@ -62,6 +65,14 @@ export function ReminderForm({
     setBusy(true)
     setError('')
     try {
+      const existing = await listReminderRules(userId)
+      const selectedDays = [...weekdays].sort().join(',')
+      if (existing.some(rule => rule.id !== initialRule?.id && rule.enabled && rule.channel === channel
+        && rule.repeat_mode === mode && cleanedTimes.includes(rule.remind_at.slice(0,5))
+        && (mode === 'daily' || [...rule.weekdays].sort().join(',') === selectedDays))) {
+        setError(dict.reminders.duplicateRule)
+        return
+      }
       if (initialRule) {
         const updated = await updateReminderRule(
           initialRule.id,
@@ -76,7 +87,8 @@ export function ReminderForm({
         onSaved(created)
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : dict.reminders.saveFailed)
+      setError(err && typeof err === 'object' && 'code' in err && err.code === '23505'
+        ? dict.reminders.duplicateRule : dict.reminders.saveFailed)
     } finally {
       setBusy(false)
     }

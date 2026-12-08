@@ -3,6 +3,8 @@ import { createClient } from '@supabase/supabase-js'
 // Khai báo tối thiểu cho môi trường hàm máy chủ trên Vercel để không phụ thuộc @types/node.
 declare const process: { env: Record<string, string | undefined> }
 
+export const maxDuration = 60
+
 export interface VercelRequestLike {
   method?: string
   headers: Record<string, string | string[] | undefined>
@@ -13,23 +15,19 @@ export interface VercelResponseLike {
   json: (body: unknown) => void
 }
 
-interface DueOccurrenceRow {
+interface ClaimedDelivery {
   id: string
-  user_id: string
-  channel: 'Teams' | 'Slack'
+  channel?: 'Teams' | 'Slack'
+  title?: string
   scheduled_at: string
-}
-
-interface PushSubscriptionRow {
-  id: string
-  user_id: string
+  subscription_id: string
   endpoint: string
   p256dh: string
   auth_key: string
   locale: 'vi' | 'ja'
+  attempt: number
 }
-
-type ClaimedDelivery = DueOccurrenceRow & PushSubscriptionRow & { subscription_id: string; attempt: number }
+export const trustedPushEndpoint = new RegExp("^https://(fcm\\.googleapis\\.com|updates\\.push\\.services\\.mozilla\\.com|web\\.push\\.apple\\.com|([a-z0-9-]+\\.)*notify\\.windows\\.com)/")
 
 const encoder = new TextEncoder()
 const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000
@@ -214,7 +212,11 @@ function formatVietnamHm(isoString: string) {
   return `${hh}:${mm}`
 }
 
-function buildLocalizedNotification(occ: DueOccurrenceRow, locale: 'vi' | 'ja') {
+function buildLocalizedNotification(occ: ClaimedDelivery, locale: 'vi' | 'ja') {
+  if (occ.title !== undefined) return JSON.stringify({
+    title: locale === 'ja' ? 'タスクの期限が近づいています' : 'Nhiệm vụ sắp đến hạn',
+    body: occ.title, taskId: occ.id, url: '/?tab=tasks&task=' + encodeURIComponent(occ.id),
+  })
   const hm = formatVietnamHm(occ.scheduled_at)
   const url = `/?confirm=${encodeURIComponent(occ.id)}`
   if (locale === 'ja') {
@@ -282,26 +284,20 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
     auth: { persistSession: false, autoRefreshToken: false },
   })
 
-  const { error: scheduleError } = await supabaseAdmin.rpc('enqueue_upcoming_occurrences')
-  if (scheduleError) throw scheduleError
-  const { data, error } = await supabaseAdmin.rpc('claim_push_deliveries')
-  if (error) throw error
-  const jobs = (data ?? []) as ClaimedDelivery[]
   let sent = 0
   let failed = 0
-  await Promise.all(jobs.map(async job => {
+  const signingKeys = { publicKey: vapidPublicKey, privateKey: vapidPrivateKey }
+  async function deliver(kind: 'task' | 'reminder', job: ClaimedDelivery) {
     let failure: string | null = null
     let expired = false
     try {
       const url = new URL(job.endpoint)
-      const supported = ['fcm.googleapis.com','updates.push.services.mozilla.com','web.push.apple.com','notify.windows.com']
-        .includes(url.hostname) || url.hostname.endsWith('.notify.windows.com')
-      if (!supported || url.protocol !== 'https:' || url.port || url.username || url.password) {
+      if (!trustedPushEndpoint.test(url.href) || url.username || url.password) {
         throw new Error('Endpoint Web Push không được hỗ trợ')
       }
       const payload = buildLocalizedNotification(job, job.locale)
       const body = await encryptWebPushPayload(payload, job.p256dh, job.auth_key)
-      const authorization = await createVapidAuthorizationHeader(url.href, vapidSubject, vapidPublicKey, vapidPrivateKey)
+      const authorization = await createVapidAuthorizationHeader(url.href, vapidSubject, signingKeys.publicKey, signingKeys.privateKey)
       const response = await fetch(url, {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
         headers: { Authorization: authorization, 'Content-Encoding': 'aes128gcm',
@@ -315,10 +311,12 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
       failure = err instanceof Error ? err.message.slice(0,240) : 'Push failed'
     }
     const now = new Date().toISOString()
-    const result = await supabaseAdmin.from('push_deliveries')
+    let update = supabaseAdmin.from(kind === 'task' ? 'task_push_deliveries' : 'push_deliveries')
       .update({ status: failure ? 'failed' : 'sent', last_error: failure, sent_at: failure ? null : now })
-      .eq('occurrence_id', job.id).eq('subscription_id', job.subscription_id)
+      .eq(kind === 'task' ? 'task_id' : 'occurrence_id', job.id).eq('subscription_id', job.subscription_id)
       .eq('attempt_count', job.attempt).eq('status','sending')
+    if (kind === 'task') update = update.eq('notify_at',job.scheduled_at)
+    const result = await update
     if (result.error) throw result.error
     if (expired) {
       const disabled = await supabaseAdmin.from('push_subscriptions').update({ disabled_at: now, updated_at: now })
@@ -327,6 +325,26 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
     }
     if (failure) failed++
     else sent++
-  }))
-  res.status(200).json({ ok: true, sent, failed })
+  }
+
+  try {
+    const scheduled = await supabaseAdmin.rpc('enqueue_upcoming_occurrences')
+    if (scheduled.error) throw scheduled.error
+    const deadline = Date.now() + 16000
+    do {
+      let claimed = 0
+      for (const kind of ['reminder','task'] as const) {
+        const { data, error } = await supabaseAdmin.rpc(kind === 'task' ? 'claim_task_deliveries' : 'claim_push_deliveries')
+        if (error) throw error
+        const jobs = (data ?? []) as ClaimedDelivery[]
+        claimed += jobs.length
+        const outcomes = await Promise.allSettled(jobs.map(job => deliver(kind, job)))
+        if (outcomes.some(result => result.status === 'rejected')) throw new Error('Delivery update failed')
+      }
+      if (!claimed) break
+    } while (Date.now() < deadline)
+    res.status(200).json({ ok: true, sent, failed })
+  } catch {
+    res.status(500).json({ ok: false, sent, failed, error: 'Không thể xử lý hàng đợi thông báo' })
+  }
 }

@@ -856,3 +856,6 @@ select:focus-visible {
 .auth-feedback {
   min-height: 1.4em;
 }
+
+dialog.dialog-card { margin: auto; color: inherit; border: 0; }
+dialog::backdrop { background: rgb(18 42 65 / 40%); }

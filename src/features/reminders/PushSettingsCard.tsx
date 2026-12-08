@@ -77,7 +77,7 @@ export function PushSettingsCard() {
         </div>
       </div>
 
-      {showIosHint && <InlineAlert tone="info">{dict.app.InstallHintIos}</InlineAlert>}
+      {showIosHint && <InlineAlert tone="info">{dict.app.installHintIos}</InlineAlert>}
       {status === 'unsupported' && (
         <InlineAlert tone="warning">{dict.reminders.pushUnsupported}</InlineAlert>
       )}

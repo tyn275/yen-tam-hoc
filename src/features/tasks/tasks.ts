@@ -1,6 +1,6 @@
 import { supabase } from '../../lib/supabase'
 
-export type TaskFilter = 'all' | 'pending' | 'completed'
+export type TaskFilter = 'all' | 'pending' | 'completed' | 'important'
 
 export interface TaskItem {
   id: string
@@ -9,11 +9,15 @@ export interface TaskItem {
   subject_name: string | null
   note: string | null
   completed_at: string | null
+  important: boolean
+  remind_minutes: number | null
   created_at: string
 }
 
 export interface TaskInput {
   title: string
+  important: boolean
+  remindMinutes: number | null
   dueAtIso: string
   subjectName?: string
   note?: string
@@ -26,15 +30,17 @@ export interface TaskStatusResult {
   badgeEarned: boolean
 }
 
-const TASK_COLUMNS = 'id,title,due_at,subject_name,note,completed_at,created_at'
+const TASK_COLUMNS = 'id,title,due_at,subject_name,note,completed_at,created_at,important,remind_minutes'
 
-export async function listTasks(userId: string) {
-  const { data, error } = await supabase
+export async function listTasks(userId: string, selectedId?: string) {
+  let query = supabase
     .from('tasks')
     .select(TASK_COLUMNS)
     .eq('user_id', userId)
     .is('deleted_at', null)
     .order('due_at', { ascending: true })
+  if (selectedId) query = query.eq('id', selectedId)
+  const { data, error } = await query
   if (error) throw error
   return (data ?? []) as TaskItem[]
 }
@@ -45,6 +51,8 @@ export async function createTask(input: TaskInput) {
     .insert({
       title: input.title.trim(),
       due_at: input.dueAtIso,
+      important: input.important,
+      remind_minutes: input.remindMinutes,
       subject_name: input.subjectName?.trim() || null,
       note: input.note?.trim() || null,
     })
@@ -60,6 +68,8 @@ export async function updateTask(taskId: string, input: TaskInput) {
     .update({
       title: input.title.trim(),
       due_at: input.dueAtIso,
+      important: input.important,
+      remind_minutes: input.remindMinutes,
       subject_name: input.subjectName?.trim() || null,
       note: input.note?.trim() || null,
     })

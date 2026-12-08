@@ -22,7 +22,7 @@ self.addEventListener('push', event => {
       payload = {
         title: parsed.title || payload.title,
         body: parsed.body || payload.body,
-        occurrenceId: parsed.occurrenceId || '',
+        occurrenceId: parsed.occurrenceId || '', taskId: parsed.taskId || '',
         url:
           parsed.url ||
           (parsed.occurrenceId
@@ -38,7 +38,7 @@ self.addEventListener('push', event => {
     body: payload.body,
     icon: '/icon-192.png',
     badge: '/icon-192.png',
-    tag: payload.occurrenceId ? 'reminder-' + payload.occurrenceId : 'yen-tam-hoc-reminder',
+    tag: payload.taskId ? 'task-' + payload.taskId : payload.occurrenceId ? 'reminder-' + payload.occurrenceId : 'yen-tam-hoc-reminder',
     renotify: true,
     data: {
       url: payload.url,
@@ -55,22 +55,28 @@ self.addEventListener('notificationclick', event => {
   const occurrenceId = data.occurrenceId || ''
   const relativeUrl =
     data.url || (occurrenceId ? '/?confirm=' + encodeURIComponent(occurrenceId) : '/')
-  const targetUrl = new URL(relativeUrl, self.location.origin).href
+  const url = new URL(relativeUrl, self.location.origin)
+  if (url.origin !== self.location.origin) return
+  const targetUrl = url.href
 
   event.waitUntil(
     self.clients
       .matchAll({ type: 'window', includeUncontrolled: true })
       .then(async windowClients => {
         for (const client of windowClients) {
-          if (new URL(client.url).origin === self.location.origin) {
-            if (occurrenceId) {
-              client.postMessage({ type: 'OPEN_CONFIRM', occurrenceId })
-            }
-            if ('navigate' in client) {
-              await client.navigate(targetUrl)
-            }
-            return client.focus()
-          }
+          if (new URL(client.url).origin !== self.location.origin) continue
+          try {
+            const handled = await new Promise(resolve => {
+              const channel = new MessageChannel()
+              const finish = value => { clearTimeout(timer); channel.port1.close(); resolve(value) }
+              const timer = setTimeout(() => finish(false), 800)
+              channel.port1.onmessage = event => finish(event.data === 'opened')
+              client.postMessage({type:'OPEN_NOTIFICATION',url:targetUrl}, [channel.port2])
+            })
+            if (handled) return await client.focus()
+            const target = await client.navigate(targetUrl)
+            if (target) return await target.focus()
+          } catch { /* Cửa sổ có thể đã đóng hoặc chưa do service worker quản lý. */ }
         }
         return self.clients.openWindow(targetUrl)
       }),

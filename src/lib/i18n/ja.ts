@@ -14,7 +14,7 @@ export const ja: Dictionary = {
     delete: '削除',
     confirmDelete: '削除する',
     signOut: 'ログアウト',
-    InstallHintIos: 'iPhoneの場合：共有ボタン →「ホーム画面に追加」から開くとプッシュ通知を受け取れます。',
+    installHintIos: 'iPhoneの場合：共有ボタン →「ホーム画面に追加」から開くとプッシュ通知を受け取れます。',
   },
   nav: {
     mainLabel: 'メインナビゲーション',
@@ -50,6 +50,7 @@ export const ja: Dictionary = {
     },
   },
   reminders: {
+    duplicateRule: "このリマインダーはすでに登録されています。",
     pageTitle: 'リマインド設定',
     todayTitle: '今日',
     addButton: 'リマインドを追加',
@@ -111,6 +112,9 @@ export const ja: Dictionary = {
     backToReminders: 'リマインド一覧へ',
   },
   tasks: {
+    important: "重要", remindBefore: "期限前に通知",
+    remindOptions: ["通知なし","15分前","1時間前","1日前"],
+    reminderTime: "通知予定", pastReminder: "通知時刻が過ぎています。短い間隔または通知なしを選んでください。", enablePush: "期限通知を受け取るには、この端末の通知をオンにしてください。",
     pageTitle: 'タスク・締切',
     addButton: 'タスクを追加',
     createTitle: 'タスクを追加',

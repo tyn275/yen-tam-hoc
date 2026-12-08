@@ -1,0 +1,71 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { PGlite } from '@electric-sql/pglite'
+import { trustedPushEndpoint, encryptWebPushPayload } from '../api/send-reminders.ts'
+import { getVietnamWeekStartMs } from '../src/lib/i18n/format.ts'
+import { computeActiveStreakDays } from '../src/features/progress/streak.ts'
+
+const schema = await readFile(new URL('../schema.sql',import.meta.url),'utf8')
+
+test('Mốc tuần và chuỗi bảy ngày theo giờ Việt Nam', () => {
+  assert.equal(getVietnamWeekStartMs('2026-12-06T17:00:00Z'),Date.parse('2026-12-06T17:00:00Z'))
+  const rows = Array.from({length:7},(_,i) => {
+    const time = new Date(Date.UTC(2026,11,1+i,1)).toISOString()
+    return { scheduled_at: time, confirmed_at: time }
+  })
+  rows.push({ scheduled_at:'2026-12-07T13:00:00Z', confirmed_at:null })
+  assert.equal(computeActiveStreakDays(rows,new Date('2026-12-07T01:05Z')),6)
+  rows.at(-1).confirmed_at=rows.at(-1).scheduled_at
+  assert.equal(computeActiveStreakDays(rows,new Date('2026-12-07T13:05Z')),7)
+})
+
+test('SQL và máy chủ áp dụng cùng chính sách endpoint', () => {
+  assert.equal(new RegExp(schema.match(/if p_endpoint !~ '([^']+)'/)[1]).source,trustedPushEndpoint.source)
+  assert.ok(trustedPushEndpoint.test('https://web.push.apple.com/test'))
+  assert.ok(!trustedPushEndpoint.test('https://web.push.apple.com.example.com/test'))
+})
+
+test('Giải mã được nội dung Web Push bằng khóa thiết bị', async () => {
+  const {createECDH,randomBytes,hkdfSync,createDecipheriv} = await import('node:crypto')
+  const ua=createECDH('prime256v1'); ua.generateKeys()
+  const auth=randomBytes(16)
+  const wire=Buffer.from(await encryptWebPushPayload('Nhắc hạn',ua.getPublicKey('base64url'),auth.toString('base64url')))
+  const sender=wire.subarray(21,21+wire[20])
+  const ikm=hkdfSync('sha256',ua.computeSecret(sender),auth,Buffer.concat([Buffer.from('WebPush: info\0'),ua.getPublicKey(),sender]),32)
+  const derive=(label,length)=>hkdfSync('sha256',ikm,wire.subarray(0,16),Buffer.from('Content-Encoding: '+label+'\0'),length)
+  const cipher=createDecipheriv('aes-128-gcm',derive('aes128gcm',16),derive('nonce',12))
+  cipher.setAuthTag(wire.subarray(-16))
+  assert.equal(Buffer.concat([cipher.update(wire.subarray(21+wire[20],-16)),cipher.final()]).toString(),'Nhắc hạn\x02')
+})
+
+test('Schema chạy lại được; nhắc hạn theo từng thiết bị, đổi hạn và hủy', async () => {
+  const db=new PGlite()
+  try {
+    await db.exec("create role anon; create role authenticated; create role service_role; create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql as $$select '00000000-0000-4000-8000-000000000001'::uuid$$; insert into auth.users values(auth.uid());")
+    await db.exec(schema)
+    await db.exec(schema)
+    await db.exec("insert into reminder_rules(channel,repeat_mode,remind_at,weekdays) values('Teams','weekly','10:00','{3,1}')")
+    await assert.rejects(db.exec("insert into reminder_rules(channel,repeat_mode,remind_at,weekdays) values('Teams','weekly','10:00','{1,3}')"),{code:'23505'})
+    await db.exec("select upsert_push_subscription('https://web.push.apple.com/test','a','b'); insert into tasks(title,due_at) values('Cũ',now()+interval '14 minutes');")
+    // Tắt thiết bị khi đăng xuất và bật lại với phiên mới.
+    await db.exec("select disable_push_subscription('https://web.push.apple.com/test')")
+    assert.equal((await db.query("select get_push_subscription_status('https://web.push.apple.com/test') as enabled")).rows[0].enabled,false)
+    await db.exec("select upsert_push_subscription('https://web.push.apple.com/test','a','b')")
+    const claim=async()=> (await db.query('select * from claim_task_deliveries()')).rows
+    assert.equal((await claim()).length,0)
+    await db.exec("update tasks set important=true,remind_minutes=15")
+    assert.equal((await claim()).length,1)
+    assert.equal((await claim()).length,0)
+    await db.exec("update task_push_deliveries set last_attempt_at=now()-interval '6 minutes'")
+    assert.equal((await claim())[0].attempt,2)
+    await db.exec("update task_push_deliveries set status='sent',sent_at=now(); update tasks set due_at=now()+interval '1 day'")
+    assert.equal((await claim()).length,0)
+    await db.exec("update tasks set due_at=now()+interval '13 minutes',completed_at=now()")
+    assert.equal((await claim()).length,0)
+    await db.exec("update tasks set completed_at=null")
+    assert.equal((await claim()).length,1)
+    await db.exec("update tasks set due_at=now()+interval '12 minutes',deleted_at=now()")
+    assert.equal((await claim()).length,0)
+  } finally {await db.close()}
+})

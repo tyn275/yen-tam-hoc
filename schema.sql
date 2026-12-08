@@ -567,6 +567,52 @@ begin
 end $$;
 
 -- Chỉ nhận các cặp thiết bị/lượt nhắc chưa gửi. Một lần nhận quyền có hiệu lực 5 phút.
+
+alter table public.tasks add column if not exists important boolean not null default false,
+  add column if not exists remind_minutes smallint check(remind_minutes in (15,60,1440)),
+  add column if not exists notify_at timestamptz;
+
+create or replace function public.update_task_notify_at() returns trigger language plpgsql
+set search_path='' as $$ begin
+  new.notify_at := new.due_at - make_interval(mins => new.remind_minutes::integer);
+  return new;
+end $$;
+drop trigger if exists task_notify_at on public.tasks;
+create trigger task_notify_at before insert or update of due_at,remind_minutes on public.tasks
+for each row execute function public.update_task_notify_at();
+grant insert(important,remind_minutes),update(important,remind_minutes) on public.tasks to authenticated;
+create index if not exists tasks_notify_at on public.tasks(notify_at)
+  where completed_at is null and deleted_at is null and notify_at is not null;
+
+-- Giữ lịch sử từng thiết bị và từng mốc nhắc khi người dùng đổi hạn.
+create table if not exists public.task_push_deliveries (
+  user_id uuid not null, task_id uuid not null, subscription_id uuid not null, notify_at timestamptz not null,
+  status text not null check(status in ('pending','sending','sent','failed')),
+  attempt_count integer not null, last_attempt_at timestamptz, sent_at timestamptz, last_error text,
+  primary key(task_id,subscription_id,notify_at),
+  foreign key(user_id,task_id) references public.tasks(user_id,id) on delete cascade,
+  foreign key(user_id,subscription_id) references public.push_subscriptions(user_id,id) on delete cascade
+);
+alter table public.task_push_deliveries enable row level security;
+revoke all on public.task_push_deliveries from public,anon,authenticated;
+grant all on public.task_push_deliveries to service_role;
+
+-- Giữ nguyên nội dung cũ, áp dụng giới hạn cho bản ghi mới và các lần cập nhật.
+alter table public.tasks drop constraint if exists task_text_limits;
+alter table public.tasks add constraint task_text_limits check
+  (length(title)<=180 and length(subject_name)<=120 and length(note)<=600) not valid;
+alter table public.push_subscriptions drop constraint if exists subscription_agent_limit;
+alter table public.push_subscriptions add constraint subscription_agent_limit check(length(user_agent)<=512) not valid;
+
+create or replace function public.sorted_days(days smallint[]) returns smallint[]
+language sql immutable set search_path='' as $$ select array(select distinct d from unnest(days) d order by d) $$;
+-- Tắt bản sao, giữ lượt và EXP lịch sử của từng lịch.
+with ranked as (select id,row_number() over(partition by user_id,channel,repeat_mode,remind_at,
+  public.sorted_days(weekdays) order by created_at,id) as n from public.reminder_rules where enabled and deleted_at is null)
+update public.reminder_rules r set enabled=false from ranked where r.id=ranked.id and ranked.n>1;
+create unique index if not exists active_rule_config on public.reminder_rules
+  (user_id,channel,repeat_mode,remind_at,public.sorted_days(weekdays)) where enabled and deleted_at is null;
+
 create or replace function public.claim_push_deliveries()
 returns table(id uuid, user_id uuid, channel text, scheduled_at timestamptz,
   subscription_id uuid, endpoint text, p256dh text, auth_key text, locale text, attempt integer)
@@ -578,7 +624,7 @@ language sql security definer set search_path = '' as $$
     left join public.push_deliveries d on d.occurrence_id=o.id and d.subscription_id=s.id
     where o.cancelled_at is null and o.confirmed_at is null
       and o.scheduled_at between now()-interval '2 hours' and now()
-      and (d.status is null or (d.attempt_count < 5 and (d.status in ('pending','failed')
+      and (d.status is null or (d.attempt_count < 5 and ((d.status='pending' or (d.status='failed' and d.last_attempt_at < now()-interval '1 minute'))
         or (d.status='sending' and d.last_attempt_at < now()-interval '5 minutes'))))
     order by coalesce(d.attempt_count,0), o.scheduled_at, o.id, s.id limit 20
     for update of o skip locked
@@ -598,6 +644,38 @@ language sql security definer set search_path = '' as $$
 $$;
 revoke all on function public.claim_push_deliveries() from public, anon, authenticated;
 grant execute on function public.claim_push_deliveries() to service_role;
+create or replace function public.claim_task_deliveries()
+returns table(id uuid, user_id uuid, title text, scheduled_at timestamptz,
+  subscription_id uuid, endpoint text, p256dh text, auth_key text, locale text, attempt integer)
+language sql security definer set search_path = '' as $$
+  with candidates as (
+    select o.id, o.user_id, s.id as sub_id, o.notify_at
+    from public.tasks o
+    join public.push_subscriptions s on s.user_id=o.user_id and s.disabled_at is null
+    left join public.task_push_deliveries d on d.task_id=o.id and d.subscription_id=s.id and d.notify_at=o.notify_at
+    where o.deleted_at is null and o.completed_at is null and o.due_at > now()
+      and o.notify_at between now()-interval '2 hours' and now()
+      and (d.status is null or (d.attempt_count < 5 and ((d.status='pending' or (d.status='failed' and d.last_attempt_at < now()-interval '1 minute'))
+        or (d.status='sending' and d.last_attempt_at < now()-interval '5 minutes'))))
+    order by coalesce(d.attempt_count,0), o.notify_at, o.id, s.id limit 20
+    for update of o skip locked
+  ), claimed as (
+    insert into public.task_push_deliveries as d
+      (task_id,user_id,subscription_id,notify_at,status,attempt_count,last_attempt_at)
+    select c.id,c.user_id,c.sub_id,c.notify_at,'sending',1,now() from candidates c
+    on conflict (task_id,subscription_id,notify_at) do update set
+      status='sending',attempt_count=d.attempt_count+1,last_attempt_at=now()
+    where d.attempt_count < 5 and (d.status in ('pending','failed') or
+      (d.status='sending' and d.last_attempt_at < now()-interval '5 minutes'))
+    returning d.task_id,d.subscription_id,d.attempt_count
+  )
+  select o.id,o.user_id,o.title,o.notify_at,s.id,s.endpoint,s.p256dh,s.auth_key,s.locale,c.attempt_count
+  from claimed c join public.tasks o on o.id=c.task_id
+  join public.push_subscriptions s on s.id=c.subscription_id;
+$$;
+revoke all on function public.claim_task_deliveries() from public, anon, authenticated;
+grant execute on function public.claim_task_deliveries() to service_role;
+
 revoke all on function public.compute_next_occurrence(text,smallint[],time,timestamptz) from public, anon, authenticated;
 revoke all on function public.sync_rule_occurrences() from public, anon, authenticated;
 revoke all on function public.enqueue_upcoming_occurrences(interval) from public, anon, authenticated;
