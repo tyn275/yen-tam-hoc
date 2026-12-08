@@ -972,12 +972,18 @@ input[type="date"] {
   inline-size: 100%;
 }
 .card.priority-card { background: #fff9e8; }
-.date-trigger { width: 100%; min-height: 46px; border: 2px solid var(--blue-soft); border-radius: 14px; background: white; color: var(--ink); font: inherit; }
-.task-calendar[open] { display: grid; gap: 12px; max-width: min(92vw, 360px); }
-.calendar-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); text-align: center; gap: 2px; }
-.task-calendar button { min-height: 36px; border: 0; border-radius: 8px; background: #eef6fc; color: var(--ink); }
-.task-calendar button:disabled { background: transparent; color: #9da6ae; }
-.calendar-grid button[aria-pressed="true"]:enabled { background: #377bb9; color: white; }
+.native-date-label { display: grid; gap: 4px; }
+.native-date-field { position: relative; min-width: 0; }
+.native-date-field > span {
+  position: absolute;
+  inset: 2px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: white;
+  pointer-events: none;
+}
+.native-date-field input:focus-visible + span { visibility: hidden; }
 .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 
 .weekday-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; }
