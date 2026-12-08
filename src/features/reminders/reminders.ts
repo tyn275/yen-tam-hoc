@@ -10,6 +10,7 @@ export interface ReminderRule {
   starts_on: string | null
   ends_on: string | null
   channel: Channel
+  channels: Channel[] | null
   repeat_mode: RepeatMode
   remind_at: string
   weekdays: number[]
@@ -20,6 +21,7 @@ export interface ReminderOccurrence {
   id: string
   rule_id: string
   channel: Channel
+  channels: Channel[] | null
   content: string | null
   scheduled_at: string
   confirmed_at: string | null
@@ -33,8 +35,8 @@ export interface ConfirmReminderResult {
   badgeEarned: boolean
 }
 
-const RULE_COLUMNS = 'id,channel,content,starts_on,ends_on,repeat_mode,remind_at,weekdays,enabled'
-const OCCURRENCE_COLUMNS = 'id,rule_id,channel,content,scheduled_at,confirmed_at,cancelled_at'
+const RULE_COLUMNS = 'id,channel,channels,content,starts_on,ends_on,repeat_mode,remind_at,weekdays,enabled'
+const OCCURRENCE_COLUMNS = 'id,rule_id,channel,channels,content,scheduled_at,confirmed_at,cancelled_at'
 const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000
 
 export async function refreshMyOccurrences() {
@@ -64,13 +66,13 @@ export async function createReminderRules(
   details: Pick<ReminderRule, "content" | "starts_on" | "ends_on">,
 ) {
   // Gửi các mốc giờ trong cùng một lệnh insert để lưu nguyên vẹn nhóm lịch.
-  const rows = channels.flatMap(channel => times.map(time => ({
-    ...details, channel,
+  const rows = times.map(time => ({
+    ...details, channel: channels[0], channels,
     repeat_mode: mode,
     weekdays: mode === 'weekly' ? [...weekdays].sort((a, b) => a - b) : [],
     remind_at: time,
     enabled: true,
-  })))
+  }))
   const { data, error } = await supabase.from('reminder_rules').insert(rows).select(RULE_COLUMNS)
   if (error) throw error
   return (data ?? []) as ReminderRule[]
@@ -188,7 +190,7 @@ export function computeClientNextReminder(
         rule.repeat_mode === 'daily' || rule.weekdays.includes(candidateParts.isoWeekday)
       if (matchesDay && candidateUtcMs < bestMs) {
         bestMs = candidateUtcMs
-        bestChannel = rule.channel
+        bestChannel = (rule.channels ?? [rule.channel]).join(' · ')
         break
       }
     }

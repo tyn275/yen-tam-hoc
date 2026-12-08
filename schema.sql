@@ -169,6 +169,16 @@ alter table public.reminder_rules drop constraint if exists reminder_date_range;
 alter table public.reminder_rules add constraint reminder_date_range check(ends_on is null or starts_on is not null and starts_on<=ends_on);
 grant insert(content,starts_on,ends_on), update(content,starts_on,ends_on) on public.reminder_rules to authenticated;
 alter table public.reminder_occurrences add column if not exists content text;
+alter table public.reminder_rules add column if not exists channels text[];
+alter table public.reminder_occurrences add column if not exists channels text[];
+grant insert(channels),update(channels) on public.reminder_rules to authenticated;
+
+create or replace function public.channel_set(names text[]) returns text[]
+language sql immutable set search_path='' as $$ select array(select distinct n from unnest(names) n order by n) $$;
+alter table public.reminder_rules drop constraint if exists rule_channels_valid;
+alter table public.reminder_rules add constraint rule_channels_valid check(channels is null or
+  (cardinality(channels)>0 and cardinality(channels)=cardinality(public.channel_set(channels))
+   and channel=channels[1] and array_position(channels,null) is null and array_position(channels,'') is null));
 
 create or replace function public.validate_task_dates() returns trigger language plpgsql set search_path='' as $$ begin
   if new.due_at <= now() and (tg_op='INSERT' or new.due_at is distinct from old.due_at) then
@@ -233,11 +243,11 @@ begin
   if new.deleted_at is null and new.enabled then
     v_next := public.next_rule_time(new.repeat_mode,new.weekdays,new.remind_at,now(),new.starts_on,new.ends_on);
     if v_next is not null then
-      insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel,content)
-      values (new.user_id,new.id,v_next,new.channel,new.content)
+      insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel,content,channels)
+      values (new.user_id,new.id,v_next,new.channel,new.content,new.channels)
       on conflict (rule_id,scheduled_at) do update
         set cancelled_at = null,
-            channel = excluded.channel, content=excluded.content
+            channel = excluded.channel, content=excluded.content,channels=excluded.channels
         where public.reminder_occurrences.confirmed_at is null;
     end if;
   end if;
@@ -265,7 +275,7 @@ declare
   v_rows integer;
 begin
   for r in
-    select id, user_id, channel, repeat_mode, weekdays, remind_at, starts_on, ends_on, content
+    select id, user_id, channel, repeat_mode, weekdays, remind_at, starts_on, ends_on, content, channels
     from public.reminder_rules
     where deleted_at is null and enabled
     for share
@@ -280,10 +290,10 @@ begin
     loop
       v_next := public.next_rule_time(r.repeat_mode,r.weekdays,r.remind_at,v_cursor,r.starts_on,r.ends_on);
       exit when v_next is null or v_next > v_limit;
-      insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel,content)
-      values (r.user_id,r.id,v_next,r.channel,r.content)
+      insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel,content,channels)
+      values (r.user_id,r.id,v_next,r.channel,r.content,r.channels)
       on conflict (rule_id,scheduled_at) do update
-        set cancelled_at=null, channel=excluded.channel, content=excluded.content
+        set cancelled_at=null, channel=excluded.channel, content=excluded.content,channels=excluded.channels
         where public.reminder_occurrences.cancelled_at is not null
           and public.reminder_occurrences.confirmed_at is null;
       get diagnostics v_rows = row_count;
@@ -304,7 +314,7 @@ declare
 begin
   if uid is null then raise exception 'Cần đăng nhập'; end if;
   for r in
-    select id, channel, repeat_mode, weekdays, remind_at, starts_on, ends_on, content
+    select id, channel, repeat_mode, weekdays, remind_at, starts_on, ends_on, content, channels
     from public.reminder_rules
     where user_id = uid and deleted_at is null and enabled
   loop
@@ -314,10 +324,10 @@ begin
     ) then
       v_next := public.next_rule_time(r.repeat_mode,r.weekdays,r.remind_at,now(),r.starts_on,r.ends_on);
       if v_next is not null then
-        insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel,content)
-        values (uid,r.id,v_next,r.channel,r.content)
+        insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel,content,channels)
+        values (uid,r.id,v_next,r.channel,r.content,r.channels)
         on conflict (rule_id,scheduled_at) do update
-        set cancelled_at=null, channel=excluded.channel, content=excluded.content
+        set cancelled_at=null, channel=excluded.channel, content=excluded.content,channels=excluded.channels
         where public.reminder_occurrences.cancelled_at is not null
           and public.reminder_occurrences.confirmed_at is null;
       end if;
@@ -499,7 +509,7 @@ begin
   get diagnostics v_badge_rows = row_count;
 
   -- Sinh sẵn lượt nhắc kế tiếp cho lịch tương ứng nếu lịch vẫn đang bật.
-  select id, channel, repeat_mode, weekdays, remind_at, starts_on, ends_on, content
+  select id, channel, repeat_mode, weekdays, remind_at, starts_on, ends_on, content, channels
     into v_rule
     from public.reminder_rules
     where user_id = uid and id = v_occ.rule_id and deleted_at is null and enabled for share;
@@ -512,10 +522,10 @@ begin
       greatest(v_occ.scheduled_at, v_now), v_rule.starts_on, v_rule.ends_on
     );
     if v_next is not null then
-      insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel,content)
-      values (uid,v_rule.id,v_next,v_rule.channel,v_rule.content)
+      insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel,content,channels)
+      values (uid,v_rule.id,v_next,v_rule.channel,v_rule.content,v_rule.channels)
       on conflict (rule_id,scheduled_at) do update
-        set cancelled_at=null, channel=excluded.channel, content=excluded.content
+        set cancelled_at=null, channel=excluded.channel, content=excluded.content,channels=excluded.channels
         where public.reminder_occurrences.cancelled_at is not null
           and public.reminder_occurrences.confirmed_at is null;
     end if;
@@ -642,7 +652,7 @@ language sql immutable set search_path='' as $$ select array(select distinct d f
 with ranked as (
   select rule.id,
     row_number() over (
-      partition by rule.user_id, rule.channel, rule.repeat_mode, rule.remind_at,
+      partition by rule.user_id, public.channel_set(coalesce(rule.channels,array[rule.channel])), rule.repeat_mode, rule.remind_at,
         public.sorted_days(rule.weekdays), coalesce(rule.content, ''),
         coalesce(rule.starts_on, '-infinity'::date), coalesce(rule.ends_on, 'infinity'::date)
       order by rule.created_at, rule.id
@@ -656,7 +666,7 @@ from ranked
 where rule.id = ranked.id and ranked.position_in_group > 1;
 drop index if exists public.active_rule_config;
 create unique index active_rule_config on public.reminder_rules
-  (user_id,channel,repeat_mode,remind_at,public.sorted_days(weekdays),coalesce(content,''),coalesce(starts_on,'-infinity'::date),coalesce(ends_on,'infinity'::date)) where enabled and deleted_at is null;
+  (user_id,public.channel_set(coalesce(channels,array[channel])),repeat_mode,remind_at,public.sorted_days(weekdays),coalesce(content,''),coalesce(starts_on,'-infinity'::date),coalesce(ends_on,'infinity'::date)) where enabled and deleted_at is null;
 
 drop function if exists public.claim_push_deliveries();
 create function public.claim_push_deliveries()
@@ -684,7 +694,7 @@ language sql security definer set search_path = '' as $$
       (d.status='sending' and d.last_attempt_at < now()-interval '5 minutes'))
     returning d.occurrence_id,d.subscription_id,d.attempt_count
   )
-  select o.id,o.user_id,o.channel,o.content,o.scheduled_at,s.id,s.endpoint,s.p256dh,s.auth_key,s.locale,c.attempt_count
+  select o.id,o.user_id,coalesce(array_to_string(o.channels,' · '),o.channel),o.content,o.scheduled_at,s.id,s.endpoint,s.p256dh,s.auth_key,s.locale,c.attempt_count
   from claimed c join public.reminder_occurrences o on o.id=c.occurrence_id
   join public.push_subscriptions s on s.id=c.subscription_id;
 $$;
@@ -786,12 +796,10 @@ language plpgsql security invoker set search_path='' as $$
 declare original public.reminder_rules;
 begin
   if coalesce(cardinality(p_channels),0)=0 then raise exception 'Thiếu kênh'; end if;
-  update public.reminder_rules set channel=p_channels[1], repeat_mode=p_mode, weekdays=p_days,
+  update public.reminder_rules set channels=p_channels,channel=p_channels[1], repeat_mode=p_mode, weekdays=p_days,
     content=p_content,starts_on=p_start,ends_on=p_end,remind_at=p_time, enabled=true where id=p_id and user_id=auth.uid() and deleted_at is null
     returning * into strict original;
   return next original;
-  return query insert into public.reminder_rules(channel,repeat_mode,weekdays,remind_at,content,starts_on,ends_on)
-    select item,p_mode,p_days,p_time,p_content,p_start,p_end from unnest(p_channels[2:]) as item returning *;
 end $$;
 revoke all on function public.edit_reminder_schedule(uuid,text[],text,smallint[],time,text,date,date) from public,anon;
 grant execute on function public.edit_reminder_schedule(uuid,text[],text,smallint[],time,text,date,date) to authenticated;
@@ -827,4 +835,19 @@ end $$;
 revoke all on function public.remember_channel(text) from public,anon;
 grant execute on function public.remember_channel(text) to authenticated;
 
+-- Chỉ gộp các kênh cũ được tạo cùng giao dịch và còn chung cấu hình.
+do $$
+declare batch record;
+begin
+  for batch in
+    select array_agg(id order by channel,id) ids, array_agg(channel order by channel,id) names
+    from public.reminder_rules
+    where channels is null and enabled and deleted_at is null
+    group by user_id,created_at,repeat_mode,public.sorted_days(weekdays),remind_at,content,starts_on,ends_on
+    having count(*)>1
+  loop
+    update public.reminder_rules set deleted_at=now(),enabled=false where id=any(batch.ids[2:]);
+    update public.reminder_rules set channels=batch.names where id=batch.ids[1];
+  end loop;
+end $$;
 commit;

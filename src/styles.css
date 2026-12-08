@@ -979,3 +979,10 @@ input[type="date"] {
 .task-calendar button:disabled { background: transparent; color: #9da6ae; }
 .calendar-grid button[aria-pressed="true"]:enabled { background: #377bb9; color: white; }
 .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+
+.weekday-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; }
+.weekday-grid .btn-chip { min-width:0; padding-inline:0; min-height:44px; white-space:nowrap; }
+.grouped-rule.rule-item { display:grid; gap:8px; }
+.grouped-rule .rule-meta { display:grid; gap:6px; overflow-wrap:anywhere; }
+.grouped-rule .tag { white-space:normal; max-width:100%; }
+.grouped-rule .rule-actions { justify-self:end; }

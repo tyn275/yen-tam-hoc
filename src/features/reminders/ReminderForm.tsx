@@ -27,7 +27,7 @@ export function ReminderForm({
 }) {
   const { dict } = useI18n()
   const isEditing = Boolean(initialRule)
-  const [channels, setChannels] = useState<string[]>([initialRule?.channel ?? 'Teams'])
+  const [channels, setChannels] = useState<string[]>(initialRule?.channels ?? [initialRule?.channel ?? 'Teams'])
   const [draft, setDraft] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
   const [saved,setSaved] = useState<string[]>([])
@@ -114,7 +114,7 @@ export function ReminderForm({
     try {
       const existing = await listReminderRules(userId)
       const selectedDays = [...weekdays].sort((a, b) => a - b).join(',')
-      if (existing.some(rule => rule.id !== initialRule?.id && rule.enabled && selected.includes(rule.channel)
+      if (existing.some(rule => rule.id !== initialRule?.id && rule.enabled && (rule.channels ?? [rule.channel]).length === selected.length && (rule.channels ?? [rule.channel]).every(c => selected.includes(c))
         && rule.content === details.content && rule.starts_on === details.starts_on && rule.ends_on === details.ends_on
         && rule.repeat_mode === mode && cleanedTimes.includes(rule.remind_at.slice(0,5))
         && (mode === 'daily' || [...rule.weekdays].sort((a, b) => a - b).join(',') === selectedDays))) {
@@ -249,7 +249,7 @@ export function ReminderForm({
         {mode === 'weekly' && (
           <fieldset className="field-group">
             <legend className="field-legend">{dict.reminders.weekdaysLabel}</legend>
-            <div className="row-wrap">
+            <div className="weekday-grid">
               {ISO_WEEKDAYS.map(day => (
                 <Button
                   key={day}

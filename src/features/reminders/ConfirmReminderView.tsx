@@ -113,7 +113,7 @@ export function ConfirmReminderView({
       <Card className="stack-sm">
         <div className="detail-row">
           <span>{dict.confirm.channelField}</span>
-          <span className="tag tag-blue">{occurrence.channel}</span>
+          <div className="row-wrap">{(occurrence.channels ?? [occurrence.channel]).map(name => <span key={name} className="tag tag-blue">{name}</span>)}</div>
           {occurrence.content && <strong>{occurrence.content}</strong>}
         </div>
         <div className="detail-row">

@@ -73,7 +73,7 @@ export function RemindersPage({
       rule.repeat_mode === 'daily'
         ? dict.reminders.daily
         : rule.weekdays.map(day => formatWeekdayShort(day, dict)).join(' · ')
-    return `${timeText} · ${rule.channel} (${repeatText})`
+    return `${timeText} · ${(rule.channels ?? [rule.channel]).join(' · ')} (${repeatText})`
   }
 
   async function handleConfirmDelete() {
@@ -94,7 +94,7 @@ export function RemindersPage({
   const nextFromDb = upcomingOccurrences[0]
   const nextFallback = !nextFromDb ? computeClientNextReminder(rules) : null
   const nextDisplay = nextFromDb
-    ? `${formatDateTimeSmart(nextFromDb.scheduled_at, language, dict)} · ${nextFromDb.channel}`
+    ? `${formatDateTimeSmart(nextFromDb.scheduled_at, language, dict)} · ${(nextFromDb.channels ?? [nextFromDb.channel]).join(' · ')}`
     : nextFallback
       ? `${formatDateTimeSmart(nextFallback.scheduledAt, language, dict)} · ${nextFallback.channel}`
       : dict.reminders.noUpcoming
@@ -129,7 +129,7 @@ export function RemindersPage({
               {dueOccurrences.map(occ => (
                 <div className="row-between" key={occ.id}>
                   <div className="rule-meta">
-                    <strong>{occ.channel}</strong>
+                    <strong>{(occ.channels ?? [occ.channel]).join(' · ')}</strong>
                     {occ.content && <p>{occ.content}</p>}
                     <p>{formatDateTimeSmart(occ.scheduled_at, language, dict)}</p>
                   </div>
@@ -148,6 +148,7 @@ export function RemindersPage({
           <Card className="stack-sm">
             <h2>{dict.reminders.nextReminderTitle}</h2>
             <div className="highlight-value">{nextDisplay}</div>
+            {nextFromDb?.content && <p>{nextFromDb.content}</p>}
           </Card>
 
 
@@ -159,19 +160,16 @@ export function RemindersPage({
               <h2>{dict.reminders.savedListTitle}</h2>
               <div>
                 {rules.map(rule => (
-                  <div className="rule-item" key={rule.id}>
+                  <div className="rule-item grouped-rule" key={rule.id}>
                     <div className="rule-meta">
-                      <div className="row-wrap">
-                        <span className="rule-time">{rule.remind_at.slice(0, 5)}</span>
-                        <span className="tag tag-blue">{rule.channel}</span>
+                      <div className="row-between">
+                        <strong className="rule-time">{rule.remind_at.slice(0,5)}</strong>
+                        <small>{rule.repeat_mode === 'daily' ? dict.reminders.daily : rule.weekdays.map(day => formatWeekdayShort(day,dict)).join(' · ')}</small>
                       </div>
                       {rule.content && <p>{rule.content}</p>}
-                      {rule.starts_on && <small>{dict.reminders.startDate} {rule.starts_on}{rule.ends_on && ' → ' + rule.ends_on}</small>}
-                      <p style={{ fontSize: '0.84rem' }}>
-                        {rule.repeat_mode === 'daily'
-                          ? dict.reminders.daily
-                          : rule.weekdays.map(day => formatWeekdayShort(day, dict)).join(' · ')}
-                      </p>
+                      <div className="row-wrap">{(rule.channels ?? [rule.channel]).map(name =>
+                        <span className="tag tag-blue" key={name}>{name}</span>)}</div>
+                      {rule.starts_on && <small>{new Date(rule.starts_on).toLocaleDateString(language,{timeZone:'UTC'})}{rule.ends_on && ' – ' + new Date(rule.ends_on).toLocaleDateString(language,{timeZone:'UTC'})}</small>}
                     </div>
                     <div className="rule-actions">
                       <Button

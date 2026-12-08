@@ -65,6 +65,23 @@ test('Schema chạy lại được; nhắc hạn theo từng thiết bị, đổ
     await db.exec("update reminder_rules set starts_on=current_date+1,ends_on=current_date+1 where channel='Môn học'")
     assert.deepEqual((await rangeRows()).rows,[{content:'ITSS2',right_day:false}])
     await assert.rejects(db.exec("update reminder_rules set ends_on=current_date where channel='Môn học'"),{code:'23514'})
+    // Một lịch bốn kênh dùng chung lượt nhắc, kể cả khi người dùng xác nhận lại.
+    const grouped = await db.query("select id from edit_reminder_schedule($1,array['Teams','Slack','FB','Zalo'],'daily','{}','19:30','ITSS2',null,null)",[(await db.query("select id from reminder_rules where channel='Slack'")).rows[0].id])
+    assert.equal(grouped.rows.length,1)
+    const slots = await db.query("select id,channels,content from reminder_occurrences where rule_id=$1 and cancelled_at is null",[grouped.rows[0].id])
+    assert.equal(slots.rows.length,1)
+    assert.deepEqual(slots.rows[0].channels,['Teams','Slack','FB','Zalo'])
+    assert.equal(slots.rows[0].content,'ITSS2')
+    const occurrenceId = slots.rows[0].id
+    await db.query("update reminder_occurrences set scheduled_at=now()-interval '1 minute' where id=$1",[occurrenceId])
+    await db.exec("select upsert_push_subscription('https://web.push.apple.com/second','a','b')")
+    const deliveries = () => db.query('select * from claim_push_deliveries() where id=$1',[occurrenceId])
+    assert.equal((await deliveries()).rows.length,2)
+    assert.equal((await deliveries()).rows.length,0)
+    const confirm = () => db.query('select confirm_reminder($1) result',[occurrenceId])
+    assert.equal((await confirm()).rows[0].result.pointsDelta,10)
+    assert.equal((await confirm()).rows[0].result.pointsDelta,0)
+    await db.exec("select disable_push_subscription('https://web.push.apple.com/second')")
     const claim=async()=> (await db.query('select * from claim_task_deliveries()')).rows
     assert.equal((await claim()).length,0)
     await db.exec("update tasks set important=true,remind_minutes=15")
