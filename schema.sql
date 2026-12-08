@@ -639,9 +639,21 @@ alter table public.push_subscriptions add constraint subscription_agent_limit ch
 create or replace function public.sorted_days(days smallint[]) returns smallint[]
 language sql immutable set search_path='' as $$ select array(select distinct d from unnest(days) d order by d) $$;
 -- Tắt bản sao, giữ lượt và EXP lịch sử của từng lịch.
-with ranked as (select id,row_number() over(partition by user_id,channel,repeat_mode,remind_at,
-  content,starts_on,ends_on,public.sorted_days(weekdays) order by created_at,id) as n from public.reminder_rules where enabled and deleted_at is null)
-update public.reminder_rules r set enabled=false from ranked where r.id=ranked.id and ranked.n>1;
+with ranked as (
+  select rule.id,
+    row_number() over (
+      partition by rule.user_id, rule.channel, rule.repeat_mode, rule.remind_at,
+        public.sorted_days(rule.weekdays), coalesce(rule.content, ''),
+        coalesce(rule.starts_on, '-infinity'::date), coalesce(rule.ends_on, 'infinity'::date)
+      order by rule.created_at, rule.id
+    ) as position_in_group
+  from public.reminder_rules as rule
+  where rule.enabled and rule.deleted_at is null
+)
+update public.reminder_rules as rule
+set enabled = false
+from ranked
+where rule.id = ranked.id and ranked.position_in_group > 1;
 drop index if exists public.active_rule_config;
 create unique index active_rule_config on public.reminder_rules
   (user_id,channel,repeat_mode,remind_at,public.sorted_days(weekdays),coalesce(content,''),coalesce(starts_on,'-infinity'::date),coalesce(ends_on,'infinity'::date)) where enabled and deleted_at is null;
