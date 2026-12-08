@@ -130,8 +130,9 @@ export const vi = {
   },
   tasks: {
     important: "Quan trọng", remindBefore: "Nhắc trước hạn",
-    remindOptions: ["Không nhắc","15 phút","1 giờ","1 ngày"],
-    reminderTime: "Sẽ nhắc lúc", pastReminder: "Mốc nhắc đã qua. Chọn khoảng ngắn hơn hoặc tắt nhắc.", enablePush: "Bật thông báo trên thiết bị này để nhận nhắc trước hạn.",
+    reminderToggle: 'Nhắc tôi', reminderDate: 'Ngày và giờ nhắc (giờ Việt Nam)',
+    invalidReminder: 'Hãy chọn ngày và giờ nhắc.', afterDue: 'Giờ nhắc phải bằng hoặc trước thời hạn.',
+    pastReminder: 'Hãy chọn giờ nhắc trong tương lai.', permissionPrompt: 'Hãy bật thông báo trước khi lưu',
     pageTitle: 'Nhiệm vụ',
     addButton: 'Thêm nhiệm vụ',
     createTitle: 'Thêm nhiệm vụ',

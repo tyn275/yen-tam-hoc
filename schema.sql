@@ -572,15 +572,21 @@ alter table public.tasks add column if not exists important boolean not null def
   add column if not exists remind_minutes smallint check(remind_minutes in (15,60,1440)),
   add column if not exists notify_at timestamptz;
 
+alter table public.tasks alter column due_at drop not null;
+alter table public.tasks drop constraint if exists tasks_notify_by_deadline;
+alter table public.tasks add constraint tasks_notify_by_deadline check (notify_at <= due_at);
+
 create or replace function public.update_task_notify_at() returns trigger language plpgsql
 set search_path='' as $$ begin
-  new.notify_at := new.due_at - make_interval(mins => new.remind_minutes::integer);
+  if new.remind_minutes is not null then
+    new.notify_at := new.due_at - make_interval(mins => new.remind_minutes::integer);
+  end if;
   return new;
 end $$;
 drop trigger if exists task_notify_at on public.tasks;
 create trigger task_notify_at before insert or update of due_at,remind_minutes on public.tasks
 for each row execute function public.update_task_notify_at();
-grant insert(important,remind_minutes),update(important,remind_minutes) on public.tasks to authenticated;
+grant insert(important,remind_minutes,notify_at),update(important,remind_minutes,notify_at) on public.tasks to authenticated;
 create index if not exists tasks_notify_at on public.tasks(notify_at)
   where completed_at is null and deleted_at is null and notify_at is not null;
 
@@ -653,7 +659,7 @@ language sql security definer set search_path = '' as $$
     from public.tasks o
     join public.push_subscriptions s on s.user_id=o.user_id and s.disabled_at is null
     left join public.task_push_deliveries d on d.task_id=o.id and d.subscription_id=s.id and d.notify_at=o.notify_at
-    where o.deleted_at is null and o.completed_at is null and o.due_at > now()
+    where o.deleted_at is null and o.completed_at is null and (o.due_at is null or o.due_at > now() or o.notify_at = o.due_at)
       and o.notify_at between now()-interval '2 hours' and now()
       and (d.status is null or (d.attempt_count < 5 and ((d.status='pending' or (d.status='failed' and d.last_attempt_at < now()-interval '1 minute'))
         or (d.status='sending' and d.last_attempt_at < now()-interval '5 minutes'))))

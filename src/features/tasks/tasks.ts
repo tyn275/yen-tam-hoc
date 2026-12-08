@@ -5,7 +5,8 @@ export type TaskFilter = 'all' | 'pending' | 'completed' | 'important'
 export interface TaskItem {
   id: string
   title: string
-  due_at: string
+  due_at: string | null
+  notify_at: string | null
   subject_name: string | null
   note: string | null
   completed_at: string | null
@@ -17,8 +18,8 @@ export interface TaskItem {
 export interface TaskInput {
   title: string
   important: boolean
-  remindMinutes: number | null
-  dueAtIso: string
+  notifyAt: string | null
+  dueAtIso: string | null
   subjectName?: string
   note?: string
 }
@@ -30,7 +31,7 @@ export interface TaskStatusResult {
   badgeEarned: boolean
 }
 
-const TASK_COLUMNS = 'id,title,due_at,subject_name,note,completed_at,created_at,important,remind_minutes'
+const TASK_COLUMNS = 'id,title,due_at,subject_name,note,completed_at,created_at,important,remind_minutes,notify_at'
 
 export async function listTasks(userId: string, selectedId?: string) {
   let query = supabase
@@ -52,7 +53,8 @@ export async function createTask(input: TaskInput) {
       title: input.title.trim(),
       due_at: input.dueAtIso,
       important: input.important,
-      remind_minutes: input.remindMinutes,
+      notify_at: input.notifyAt,
+      remind_minutes: null,
       subject_name: input.subjectName?.trim() || null,
       note: input.note?.trim() || null,
     })
@@ -69,7 +71,8 @@ export async function updateTask(taskId: string, input: TaskInput) {
       title: input.title.trim(),
       due_at: input.dueAtIso,
       important: input.important,
-      remind_minutes: input.remindMinutes,
+      notify_at: input.notifyAt,
+      remind_minutes: null,
       subject_name: input.subjectName?.trim() || null,
       note: input.note?.trim() || null,
     })

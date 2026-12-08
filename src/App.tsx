@@ -208,6 +208,8 @@ function AuthenticatedWorkspace({ user }: { user: User }) {
 
       {route.kind === 'task-form' && (
         <TaskForm
+          key={userId + (route.task?.id ?? "new")}
+          userId={userId}
           initialTask={route.task}
           onCancel={handleBackFromSubScreen}
           onSaved={() => {

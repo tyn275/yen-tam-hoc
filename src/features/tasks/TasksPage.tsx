@@ -149,7 +149,7 @@ export function TasksPage({
         <div className="stack">
           {filteredTasks.map(task => {
             const isCompleted = Boolean(task.completed_at)
-            const isOverdue = !isCompleted && new Date(task.due_at).getTime() < nowMs
+            const isOverdue = !isCompleted && task.due_at !== null && new Date(task.due_at).getTime() < nowMs
 
             return (
               <Card
@@ -173,9 +173,9 @@ export function TasksPage({
                 {task.note && <p style={{ fontSize: '0.88rem' }}>{task.note}</p>}
 
                 <div className="task-meta">
-                  <span>
+                  {task.due_at && <span>
                     ⏳ {dict.tasks.duePrefix} {formatDateTimeSmart(task.due_at, language, dict)}
-                  </span>
+                  </span>}
                   {task.completed_at && (
                     <span>
                       ✅ {dict.tasks.completedPrefix}{' '}

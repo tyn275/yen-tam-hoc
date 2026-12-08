@@ -132,8 +132,9 @@ export const ja: Dictionary = {
   },
   tasks: {
     important: "重要", remindBefore: "期限前に通知",
-    remindOptions: ["通知なし","15分前","1時間前","1日前"],
-    reminderTime: "通知予定", pastReminder: "通知時刻が過ぎています。短い間隔または通知なしを選んでください。", enablePush: "期限通知を受け取るには、この端末の通知をオンにしてください。",
+    reminderToggle: '通知する', reminderDate: '通知日時（ベトナム時間）',
+    invalidReminder: '通知日時を選んでください。', afterDue: '通知日時は期限以前に設定してください。',
+    pastReminder: '未来の通知日時を選んでください。', permissionPrompt: '保存する前に通知をオンにしてください',
     pageTitle: 'タスク・締切',
     addButton: 'タスクを追加',
     createTitle: 'タスクを追加',
