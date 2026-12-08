@@ -57,8 +57,18 @@ export function ReminderForm({
     finally { setAdding(false) }
   }
   const [content, setContent] = useState(initialRule?.content ?? '')
-  const [starts, setStarts] = useState(initialRule ? initialRule.starts_on ?? '' : toVietnamDateTimeLocalValue(new Date()).slice(0,10))
+  const vietnamToday = () => toVietnamDateTimeLocalValue(new Date()).slice(0,10)
+  const [today, setToday] = useState(vietnamToday)
+  const [starts, setStarts] = useState(initialRule ? initialRule.starts_on ?? '' : today)
   const [ends, setEnds] = useState(initialRule?.ends_on ?? '')
+  function selectDate(field: 'start' | 'end', value: string) {
+    const current = vietnamToday()
+    setToday(current)
+    if (value && (value < current || (field === 'end' && value < starts))) return
+    if (field === 'start') setStarts(value)
+    else setEnds(value)
+    setError('')
+  }
   const [mode, setMode] = useState<RepeatMode>(initialRule?.repeat_mode ?? 'daily')
   const [weekdays, setWeekdays] = useState<number[]>(initialRule?.weekdays ?? [])
   const [times, setTimes] = useState<string[]>(
@@ -254,10 +264,10 @@ export function ReminderForm({
           </fieldset>
         )}
         <label className="field-label">{dict.reminders.startDate}
-          <input type="date" required={!initialRule || Boolean(ends)} value={starts} onChange={e => setStarts(e.target.value)} />
+          <input type="date" min={starts && starts === initialRule?.starts_on && starts < today ? undefined : today} onFocus={() => setToday(vietnamToday())} required={!initialRule || Boolean(ends)} value={starts} onChange={e => selectDate('start', e.target.value)} />
         </label>
         <label className="field-label">{dict.reminders.endDate}
-          <input type="date" value={ends} onChange={e => setEnds(e.target.value)} />
+          <input type="date" min={ends && ends === initialRule?.ends_on && ends < today ? starts || undefined : starts > today ? starts : today} onFocus={() => setToday(vietnamToday())} value={ends} onChange={e => selectDate('end', e.target.value)} />
         </label>
       </Card>
 

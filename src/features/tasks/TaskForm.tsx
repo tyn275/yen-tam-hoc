@@ -69,7 +69,18 @@ export function TaskForm({
   const savedReminder = initialTask?.notify_at ? toVietnamDateTimeLocalValue(initialTask.notify_at) : ''
   const savedDeadline = initialTask?.due_at ? toVietnamDateTimeLocalValue(initialTask.due_at) : ''
   const automaticReminder = draft.automaticReminder ?? (!savedReminder || savedReminder === defaultReminder(savedDeadline))
-  const reminderLocal = automaticReminder ? defaultReminder(dueLocal) : draft.reminderLocal
+  const nextMinute = () => toVietnamDateTimeLocalValue(Date.now() + 60000)
+  const [minimum, setMinimum] = useState(nextMinute)
+  useEffect(() => {
+    const refresh = () => setMinimum(nextMinute())
+    const timer = window.setInterval(refresh, 1000)
+    window.addEventListener('focus', refresh)
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh) }
+  }, [])
+  const suggested = defaultReminder(dueLocal)
+  const reminderLocal = automaticReminder
+    ? (suggested >= minimum || suggested === savedReminder ? suggested : '')
+    : draft.reminderLocal
   const [busy, setBusy] = useState(false)
   type FieldError = { field: string; key: 'validationTitle' | 'validationDue' | 'pastDeadline' | 'invalidReminder' | 'afterDue' | 'pastReminder' }
   const [fieldError, setFieldError] = useState<FieldError | null>(null)
@@ -95,6 +106,18 @@ export function TaskForm({
       (fieldError?.field === 'reminder' && ('remind' in patch || 'reminderLocal' in patch || 'dueLocal' in patch))) setFieldError(null)
     setDraft(previous => ({ ...previous, ...patch }))
     setSaveFailed(false)
+  }
+  function selectTime(field: 'deadline' | 'reminder', value: string) {
+    if (value && value < nextMinute()) {
+      setFieldError({ field, key: field === 'deadline' ? 'pastDeadline' : 'pastReminder' })
+      return
+    }
+    if (field === 'reminder' && dueLocal && value > dueLocal) {
+      setFieldError({ field, key: 'afterDue' })
+      return
+    }
+    if (field === 'deadline') change({ dueLocal: value })
+    else change({ reminderLocal: value, automaticReminder: !value })
   }
   async function saveValidatedTask(
     trimmedTitle: string,
@@ -199,9 +222,10 @@ export function TaskForm({
           <input
             type="datetime-local"
             {...fieldProps("deadline")}
+            min={minimum}
             value={dueLocal}
             onChange={event => {
-              change({ dueLocal: event.target.value })
+              selectTime('deadline', event.target.value)
             }}
           />
           {validationHint("deadline")}
@@ -229,8 +253,8 @@ export function TaskForm({
         </label>
         <label className="reminder-toggle"><input type="checkbox" checked={remind} onChange={() => change({ remind: !remind })} /> {dict.tasks.reminderToggle}</label>
         {remind && <label className="field-label">{dict.tasks.reminderDate}
-          <input {...fieldProps("reminder")} type="datetime-local" value={reminderLocal} max={dueLocal || undefined}
-            onChange={event => change({ reminderLocal: event.target.value, automaticReminder: !event.target.value })} />
+          <input {...fieldProps("reminder")} type="datetime-local" value={reminderLocal} min={minimum} max={dueLocal || undefined}
+            onChange={event => selectTime('reminder', event.target.value)} />
           {validationHint("reminder")}
         </label>}
       </Card>
