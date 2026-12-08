@@ -10,7 +10,7 @@ import { ReminderForm } from './features/reminders/ReminderForm'
 import { RemindersPage } from './features/reminders/RemindersPage'
 import { disableDevicePush, syncDevicePushLocale } from './features/reminders/pushNotifications'
 import { listReminderRules, type ReminderRule } from './features/reminders/reminders'
-import { TaskForm } from './features/tasks/TaskForm'
+import { clearTaskDraft, TaskForm } from './features/tasks/TaskForm'
 import { TasksPage } from './features/tasks/TasksPage'
 import { listTasks, type TaskItem } from './features/tasks/tasks'
 import { LanguageProvider, useI18n } from './lib/i18n'
@@ -149,8 +149,11 @@ function AuthenticatedWorkspace({ user }: { user: User }) {
   }, [navigate])
 
   async function handleSignOut() {
-    try { await disableDevicePush() }
-    catch { showToast(dict.auth.notices.network); return }
+    try {
+      await disableDevicePush()
+    } catch {
+      // Vẫn tiếp tục xóa phiên cục bộ nếu thiết bị đang mất mạng hoặc phiên máy chủ đã hết hạn.
+    }
     const result = await supabase.auth.signOut({ scope: 'local' })
     if (result.error) {
       showToast(result.error.message)
@@ -161,6 +164,9 @@ function AuthenticatedWorkspace({ user }: { user: User }) {
   const activeTab: MainTab | undefined = route.kind === 'tab' ? route.tab : undefined
 
   function handleBackFromSubScreen() {
+    if (route.kind === 'task-form') {
+      clearTaskDraft(userId, route.task?.id)
+    }
     if (window.history.state?.fromApp) { window.history.back(); return }
     if (route.kind === 'task-form' || (route.kind === 'restore-edit' && route.tab === 'tasks')) {
       navigate({ kind: 'tab', tab: 'tasks' }, true)
@@ -244,6 +250,7 @@ function AuthenticatedWorkspace({ user }: { user: User }) {
           userId={userId}
           onOpenCreate={() => navigate({ kind: 'task-form', task: null })}
           onOpenEdit={task => navigate({ kind: 'task-form', task })}
+          onClearSelected={() => navigate({ kind: 'tab', tab: 'tasks' }, true)}
         />
       )}
 

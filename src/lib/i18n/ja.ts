@@ -135,6 +135,7 @@ export const ja: Dictionary = {
     reminderToggle: '通知する', reminderDate: '通知日時（ベトナム時間）',
     invalidReminder: '通知日時を選んでください。', afterDue: '通知日時は期限以前に設定してください。',
     pastReminder: '未来の通知日時を選んでください。', permissionPrompt: '保存する前に通知をオンにしてください',
+    showAllTasks: '← すべてのタスクを表示',
     pageTitle: 'タスク・締切',
     addButton: 'タスクを追加',
     createTitle: 'タスクを追加',

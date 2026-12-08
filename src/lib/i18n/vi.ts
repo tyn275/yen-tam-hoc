@@ -133,6 +133,7 @@ export const vi = {
     reminderToggle: 'Nhắc tôi', reminderDate: 'Ngày và giờ nhắc (giờ Việt Nam)',
     invalidReminder: 'Hãy chọn ngày và giờ nhắc.', afterDue: 'Giờ nhắc phải bằng hoặc trước thời hạn.',
     pastReminder: 'Hãy chọn giờ nhắc trong tương lai.', permissionPrompt: 'Hãy bật thông báo trước khi lưu',
+    showAllTasks: '← Xem tất cả nhiệm vụ',
     pageTitle: 'Nhiệm vụ',
     addButton: 'Thêm nhiệm vụ',
     createTitle: 'Thêm nhiệm vụ',

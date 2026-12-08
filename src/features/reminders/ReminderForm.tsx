@@ -37,7 +37,7 @@ export function ReminderForm({
     let active = true
     listSavedChannels(userId).then(names => {
       if (active) setSaved(current => [...new Set([...names,...current])])
-    }).catch(() => { if (active) setError('') })
+    }).catch(() => { if (active) setError('channelLoadError') })
     return () => {active=false}
   },[userId])
 
@@ -76,18 +76,21 @@ export function ReminderForm({
     if (busy) return
 
     const selected = channels
-    if (!selected.length) {setError(''); return}
+    if (!selected.length) {
+      setError('pickChannel')
+      return
+    }
     const cleanedTimes = times.map(item => item.trim()).filter(Boolean)
     if (!cleanedTimes.length) {
-      setError('')
+      setError('validationPickTime')
       return
     }
     if (new Set(cleanedTimes).size !== cleanedTimes.length) {
-      setError('')
+      setError('validationUniqueTimes')
       return
     }
     if (mode === 'weekly' && !weekdays.length) {
-      setError('')
+      setError('validationPickDay')
       return
     }
 
@@ -95,11 +98,11 @@ export function ReminderForm({
     setError('')
     try {
       const existing = await listReminderRules(userId)
-      const selectedDays = [...weekdays].sort().join(',')
+      const selectedDays = [...weekdays].sort((a, b) => a - b).join(',')
       if (existing.some(rule => rule.id !== initialRule?.id && rule.enabled && selected.includes(rule.channel)
         && rule.repeat_mode === mode && cleanedTimes.includes(rule.remind_at.slice(0,5))
-        && (mode === 'daily' || [...rule.weekdays].sort().join(',') === selectedDays))) {
-        setError('')
+        && (mode === 'daily' || [...rule.weekdays].sort((a, b) => a - b).join(',') === selectedDays))) {
+        setError('duplicateRule')
         return
       }
       if (initialRule) {

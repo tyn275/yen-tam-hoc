@@ -26,6 +26,18 @@ function defaultReminder(deadline: string) {
   return due ? toVietnamDateTimeLocalValue(new Date(Date.parse(due) - 3600000).toISOString()) : ''
 }
 
+function taskDraftKey(userId: string, taskId?: string) {
+  return 'task-draft:' + userId + ':' + (taskId ?? 'new')
+}
+
+export function clearTaskDraft(userId: string, taskId?: string) {
+  try {
+    sessionStorage.removeItem(taskDraftKey(userId, taskId))
+  } catch {
+    /* Bộ nhớ phiên có thể bị chặn ở chế độ riêng tư. */
+  }
+}
+
 function readDraft(key: string, initial: Draft): Draft {
   try {
     const draft = JSON.parse(sessionStorage.getItem(key) ?? 'null')
@@ -46,7 +58,7 @@ export function TaskForm({
 }) {
   const { dict, language } = useI18n()
   const isEditing = Boolean(initialTask)
-  const key = 'task-draft:' + userId + ':' + (initialTask?.id ?? 'new')
+  const key = taskDraftKey(userId, initialTask?.id)
   const [draft, setDraft] = useState(() => readDraft(key, {
     title: initialTask?.title ?? '', dueLocal: initialTask?.due_at ? toVietnamDateTimeLocalValue(initialTask.due_at) : '',
     subjectName: initialTask?.subject_name ?? '', note: initialTask?.note ?? '',
@@ -61,23 +73,58 @@ export function TaskForm({
   const [busy, setBusy] = useState(false)
   const [saveFailed, setSaveFailed] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
+  const pendingSaveRef = useRef<{
+    trimmedTitle: string
+    dueAtIso: string | null
+    notifyAt: string | null
+  } | null>(null)
   const [status, setStatus] = useState<PushUiStatus | 'error'>('disabled')
   useEffect(() => {
     try { sessionStorage.setItem(key, JSON.stringify(draft)) } catch { /* Giữ bản nháp trong form. */ }
   }, [draft, key])
   function clearDraft() {
-    try { sessionStorage.removeItem(key) } catch { /* Bộ nhớ có thể bị chặn. */ }
+    clearTaskDraft(userId, initialTask?.id)
   }
   function change(patch: Partial<Draft>) {
     setDraft(previous => ({ ...previous, ...patch }))
     setSaveFailed(false)
+  }
+  async function saveValidatedTask(
+    trimmedTitle: string,
+    dueAtIso: string | null,
+    notifyAt: string | null,
+  ) {
+    const payload = {
+      title: trimmedTitle,
+      dueAtIso,
+      important,
+      notifyAt,
+      subjectName,
+      note,
+    }
+    const saved = initialTask
+      ? await updateTask(initialTask.id, payload)
+      : await createTask(payload)
+    clearDraft()
+    onSaved(saved)
   }
   async function enablePush() {
     setBusy(true)
     try {
       const next = await enableDevicePush(language)
       setStatus(next)
-      if (next === 'enabled') dialog.current?.close()
+      if (next === 'enabled') {
+        const pending = pendingSaveRef.current
+        pendingSaveRef.current = null
+        dialog.current?.close()
+        if (pending) {
+          try {
+            await saveValidatedTask(pending.trimmedTitle, pending.dueAtIso, pending.notifyAt)
+          } catch {
+            setSaveFailed(true)
+          }
+        }
+      }
     } catch { setStatus('error') }
     finally { setBusy(false) }
   }
@@ -117,22 +164,14 @@ export function TaskForm({
       if (remind) {
         const current = await inspectDevicePushStatus()
         if (current !== 'enabled') {
+          pendingSaveRef.current = { trimmedTitle, dueAtIso, notifyAt }
           setStatus(current)
           dialog.current?.showModal()
           return
         }
       }
-      const payload = {
-        title: trimmedTitle,
-        dueAtIso, important, notifyAt,
-        subjectName,
-        note,
-      }
-      const saved = initialTask
-        ? await updateTask(initialTask.id, payload)
-        : await createTask(payload)
-      clearDraft()
-      onSaved(saved)
+      pendingSaveRef.current = null
+      await saveValidatedTask(trimmedTitle, dueAtIso, notifyAt)
     } catch {
       setSaveFailed(true)
     } finally {
@@ -206,7 +245,14 @@ export function TaskForm({
       <Button variant="link" fullWidth disabled={busy} onClick={() => { clearDraft(); onCancel() }}>
         {dict.app.cancel}
       </Button>
-      <dialog ref={dialog} className="account-profile" aria-labelledby="task-push-title">
+      <dialog
+        ref={dialog}
+        className="account-profile"
+        aria-labelledby="task-push-title"
+        onClose={() => {
+          pendingSaveRef.current = null
+        }}
+      >
         <div className="stack">
           <h2 id="task-push-title">{dict.tasks.permissionPrompt}</h2>
           {isIosWithoutStandalone() ? <p>{dict.app.installHintIos}</p> :

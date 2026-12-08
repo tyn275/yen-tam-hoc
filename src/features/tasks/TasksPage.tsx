@@ -19,11 +19,13 @@ export function TasksPage({
   onOpenCreate,
   onOpenEdit,
   selectedId,
+  onClearSelected,
 }: {
   selectedId?: string
   userId: string
   onOpenCreate: () => void
   onOpenEdit: (task: TaskItem) => void
+  onClearSelected?: () => void
 }) {
   const { dict, language } = useI18n()
   const { showToast } = useToast()
@@ -111,30 +113,40 @@ export function TasksPage({
         </Button>
       </div>
 
-      {!selectedId && <div className="row-wrap" role="group" aria-label={dict.tasks.pageTitle}>
-        <Button
-          variant="chip"
-          active={filter === 'all'}
-          onClick={() => setFilter('all')}
-        >
-          {dict.tasks.filterAll}
-        </Button>
-        <Button
-          variant="chip"
-          active={filter === 'pending'}
-          onClick={() => setFilter('pending')}
-        >
-          {dict.tasks.filterPending}
-        </Button>
-        <Button
-          variant="chip"
-          active={filter === 'completed'}
-          onClick={() => setFilter('completed')}
-        >
-          {dict.tasks.filterCompleted}
-        </Button>
-        <Button variant="chip" active={filter === 'important'} onClick={() => setFilter('important')}>★ {dict.tasks.important}</Button>
-      </div>}
+      {selectedId ? (
+        onClearSelected && (
+          <div>
+            <Button variant="chip" onClick={onClearSelected}>
+              {dict.tasks.showAllTasks}
+            </Button>
+          </div>
+        )
+      ) : (
+        <div className="row-wrap" role="group" aria-label={dict.tasks.pageTitle}>
+          <Button
+            variant="chip"
+            active={filter === 'all'}
+            onClick={() => setFilter('all')}
+          >
+            {dict.tasks.filterAll}
+          </Button>
+          <Button
+            variant="chip"
+            active={filter === 'pending'}
+            onClick={() => setFilter('pending')}
+          >
+            {dict.tasks.filterPending}
+          </Button>
+          <Button
+            variant="chip"
+            active={filter === 'completed'}
+            onClick={() => setFilter('completed')}
+          >
+            {dict.tasks.filterCompleted}
+          </Button>
+          <Button variant="chip" active={filter === 'important'} onClick={() => setFilter('important')}>★ {dict.tasks.important}</Button>
+        </div>
+      )}
 
       {loading ? (
         <LoadingState />

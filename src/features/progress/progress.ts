@@ -108,7 +108,8 @@ export async function fetchProgressSnapshot(userId: string): Promise<ProgressSna
 
   const earlyTasksCount = (tasksRes.data ?? []).filter(
     row =>
-      row.completed_at &&
+      row.completed_at !== null &&
+      row.due_at !== null &&
       new Date(String(row.completed_at)).getTime() < new Date(String(row.due_at)).getTime(),
   ).length
 
