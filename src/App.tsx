@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Session, User } from '@supabase/supabase-js'
 import { AppShell, type MainTab } from './components/AppShell'
 import { LoadingState } from './components/StateView'
@@ -83,6 +83,7 @@ function AuthenticatedWorkspace({ user }: { user: User }) {
   const [route, setRoute] = useState<RouteState>(parseUrlRoute)
   const [dueCount, setDueCount] = useState(0)
   const [showPeaceBanner, setShowPeaceBanner] = useState(false)
+  const savedTaskRef = useRef<TaskItem | null>(null)
 
   const navigate = useCallback((next: RouteState, replace = false) => {
     const url = buildUrl(next)
@@ -125,8 +126,15 @@ function AuthenticatedWorkspace({ user }: { user: User }) {
   // Đồng bộ nút Back vật lý của điện thoại / trình duyệt để không bị thoát PWA khi đang ở màn hình con.
   useEffect(() => {
     function handlePopState() {
-      if (route.kind === "task-form") clearTaskDraft(userId, route.task?.id)
-      setRoute(parseUrlRoute())
+      if (route.kind === 'task-form') clearTaskDraft(userId, route.task?.id)
+      const next = parseUrlRoute()
+      const recentSaved = savedTaskRef.current
+      savedTaskRef.current = null
+      if (next.kind === 'restore-task-detail' && recentSaved?.id === next.id) {
+        setRoute({ kind: 'task-detail', task: recentSaved })
+        return
+      }
+      setRoute(next)
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
@@ -253,8 +261,17 @@ function AuthenticatedWorkspace({ user }: { user: User }) {
           userId={userId}
           initialTask={route.task}
           onCancel={handleBackFromSubScreen}
-          onSaved={() => {
+          onSaved={saved => {
             showToast(dict.tasks.saveSuccess)
+            if (route.task) {
+              if (window.history.state?.fromApp) {
+                savedTaskRef.current = saved
+                window.history.back()
+              } else {
+                navigate({ kind: 'task-detail', task: saved }, true)
+              }
+              return
+            }
             handleBackFromSubScreen()
           }}
         />
