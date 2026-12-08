@@ -13,19 +13,29 @@ interface Props {
 
 export function TaskDatePicker({ label, value, min, max, onChange, ...field }: Props) {
   const { dict } = useI18n()
-  const [date, time] = value.split('T')
-  const display = time ? time + ' ' + date.split('-').reverse().join('/') : 'hh:mm dd/mm/yyyy'
+  const [date, time = ''] = value.split('T')
+  function update(day: string, clock: string) {
+    onChange(day || clock ? day + 'T' + clock : '')
+  }
 
-  return <label className="native-date-label">
-    <small>{dict.tasks.hour}</small>
-    <span className="native-date-field">
-      <input {...field} type="datetime-local" step={60} min={min} max={max} value={value}
-        aria-label={label}
-        onClick={event => {
-          try { event.currentTarget.showPicker?.() } catch { /* Dùng thao tác mở mặc định của thiết bị. */ }
-        }}
-        onChange={event => onChange(event.currentTarget.value)} />
-      <span aria-hidden="true">{display}</span>
-    </span>
-  </label>
+  return <div className="task-date-pair" role="group" aria-label={label}>
+    {(['time', 'date'] as const).map(type => {
+      const isTime = type === 'time'
+      const caption = isTime ? dict.tasks.hour : dict.tasks.date
+      const lower = isTime ? (date === min.slice(0,10) ? min.slice(11) : undefined) : min.slice(0,10)
+      const upper = isTime ? (date && date === max?.slice(0,10) ? max.slice(11) : undefined) : max?.slice(0,10)
+      return <label key={type} className="native-date-label">
+        <small>{caption}</small>
+        <span className="native-date-field">
+          <input {...field} name={isTime ? field.name + '-time' : field.name} type={type}
+            min={lower} max={upper} value={isTime ? time : date} aria-label={label + ' · ' + caption}
+            onClick={event => {
+              try { event.currentTarget.showPicker?.() } catch { /* Dùng bộ chọn mặc định của thiết bị. */ }
+            }}
+            onChange={event => isTime ? update(date, event.target.value) : update(event.target.value, time)} />
+          <span aria-hidden="true">{isTime ? time || 'hh:mm' : date ? date.split('-').reverse().join('/') : 'dd/mm/yyyy'}</span>
+        </span>
+      </label>
+    })}
+  </div>
 }

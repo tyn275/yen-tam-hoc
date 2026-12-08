@@ -110,11 +110,13 @@ export function TaskForm({
     setSaveFailed(false)
   }
   function selectTime(field: 'deadline' | 'reminder', value: string) {
-    if (value && value < nextMinute()) {
+    const [day, clock] = value.split('T')
+    const minimumNow = nextMinute()
+    if (day && (day < minimumNow.slice(0,10) || (clock && value < minimumNow))) {
       setFieldError({ field, key: field === 'deadline' ? 'pastDeadline' : 'pastReminder' })
       return
     }
-    if (field === 'reminder' && dueLocal && value > dueLocal) {
+    if (field === 'reminder' && day && fromVietnamDateTimeLocalValue(dueLocal) && value > dueLocal) {
       setFieldError({ field, key: 'afterDue' })
       return
     }
@@ -154,7 +156,8 @@ export function TaskForm({
     if (busy) return
 
     function pointToField(name: string, key: FieldError["key"]) {
-      const input = form.elements.namedItem(name)
+      const time = form.elements.namedItem(name + '-time')
+      const input = time instanceof HTMLInputElement && !time.value ? time : form.elements.namedItem(name)
       if (!(input instanceof HTMLElement)) return
       input.focus()
       setFieldError({ field: name, key })
@@ -246,7 +249,7 @@ export function TaskForm({
         </label>
         <label className="reminder-toggle"><input type="checkbox" checked={remind} onChange={() => change({ remind: !remind })} /> {dict.tasks.reminderToggle}</label>
         {remind && <div className="field-label"><span>{dict.tasks.reminderDate}<RequiredMark /></span>
-          <TaskDatePicker {...fieldProps("reminder")} label={dict.tasks.reminderDate} value={reminderLocal} min={minimum} max={dueLocal || undefined} onChange={v=>selectTime('reminder',v)} />
+          <TaskDatePicker {...fieldProps("reminder")} label={dict.tasks.reminderDate} value={reminderLocal} min={minimum} max={fromVietnamDateTimeLocalValue(dueLocal) ? dueLocal : undefined} onChange={v=>selectTime('reminder',v)} />
           {validationHint("reminder")}
         </div>}
       </Card>
