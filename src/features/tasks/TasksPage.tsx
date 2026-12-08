@@ -57,7 +57,6 @@ export function TasksPage({
   const filteredTasks = useMemo(() => {
     return tasks.filter(task => {
       if (selectedId) return task.id === selectedId
-      if (filter === 'important') return task.important
       if (filter === 'pending') return !task.completed_at
       if (filter === 'completed') return Boolean(task.completed_at)
       return true
@@ -122,7 +121,7 @@ export function TasksPage({
           </div>
         )
       ) : (
-        <div className="row-wrap" role="group" aria-label={dict.tasks.pageTitle}>
+        <div className="row-wrap task-filters" role="group" aria-label={dict.tasks.pageTitle}>
           <Button
             variant="chip"
             active={filter === 'all'}
@@ -144,7 +143,6 @@ export function TasksPage({
           >
             {dict.tasks.filterCompleted}
           </Button>
-          <Button variant="chip" active={filter === 'important'} onClick={() => setFilter('important')}>★ {dict.tasks.important}</Button>
         </div>
       )}
 

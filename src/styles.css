@@ -236,6 +236,10 @@ p {
   gap: 8px;
 }
 
+.task-filters {
+  justify-content: center;
+}
+
 /* Form & Inputs */
 .field-label {
   display: flex;

@@ -1,6 +1,6 @@
 import { supabase } from '../../lib/supabase'
 
-export type TaskFilter = 'all' | 'pending' | 'completed' | 'important'
+export type TaskFilter = 'all' | 'pending' | 'completed'
 
 export interface TaskItem {
   id: string
