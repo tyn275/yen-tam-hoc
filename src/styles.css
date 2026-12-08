@@ -998,3 +998,11 @@ input[type="date"] {
 .grouped-rule .rule-meta { display:grid; gap:6px; overflow-wrap:anywhere; }
 .grouped-rule .tag { white-space:normal; max-width:100%; }
 .grouped-rule .rule-actions { justify-self:end; }
+
+.iphone-date-trigger { border:2px solid var(--blue-soft); border-radius:14px; background:white; color:var(--ink); min-height:46px; font:inherit; }
+.iphone-calendar[open] { width:min(360px,calc(100% - 24px)); display:grid; gap:12px; }
+.calendar-period { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.iphone-days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); text-align:center; gap:2px; }
+.iphone-days button { min-height:40px; border:0; border-radius:8px; background:#eef6fc; color:var(--ink); }
+.iphone-days button:disabled { background:transparent; color:#9aa4ad; }
+.iphone-days button[aria-pressed="true"]:enabled { background:#377bb9; color:white; }
