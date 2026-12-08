@@ -10,6 +10,7 @@ import { ReminderForm } from './features/reminders/ReminderForm'
 import { RemindersPage } from './features/reminders/RemindersPage'
 import { disableDevicePush, syncDevicePushLocale } from './features/reminders/pushNotifications'
 import { listReminderRules, type ReminderRule } from './features/reminders/reminders'
+import { TaskDetailView } from './features/tasks/TaskDetailView'
 import { clearTaskDraft, TaskForm } from './features/tasks/TaskForm'
 import { TasksPage } from './features/tasks/TasksPage'
 import { listTasks, type TaskItem } from './features/tasks/tasks'
@@ -19,9 +20,11 @@ import { supabase } from './lib/supabase'
 type RouteState =
   | { kind: 'tab'; tab: MainTab; taskId?: string }
   | { kind: 'restore-edit'; tab: 'tasks' | 'reminders'; id: string }
+  | { kind: 'restore-task-detail'; id: string }
   | { kind: 'reminder-form'; rule: ReminderRule | null }
   | { kind: 'confirm-reminder'; occurrenceId: string }
   | { kind: 'task-form'; task: TaskItem | null }
+  | { kind: 'task-detail'; task: TaskItem }
 
 function parseUrlRoute(): RouteState {
   const params = new URLSearchParams(window.location.search)
@@ -34,6 +37,9 @@ function parseUrlRoute(): RouteState {
     tabParam === 'tasks' || tabParam === 'progress' ? tabParam : 'reminders'
   if (params.get('form') === 'new') return tab === 'tasks'
     ? { kind: 'task-form', task: null } : { kind: 'reminder-form', rule: null }
+  if (params.get('view') === 'detail' && params.get('id') && tab === 'tasks') {
+    return { kind: 'restore-task-detail', id: params.get('id')! }
+  }
   if (params.get('form') === 'edit' && params.get('id') && tab !== 'progress') {
     return { kind: 'restore-edit',tab,id:params.get('id')! }
   }
@@ -46,7 +52,11 @@ function parseUrlRoute(): RouteState {
 
 function buildUrl(route: RouteState) {
   const params = new URLSearchParams()
-  if (route.kind === 'restore-edit') {
+  if (route.kind === 'restore-task-detail') {
+    params.set('tab', 'tasks'); params.set('view', 'detail'); params.set('id', route.id)
+  } else if (route.kind === 'task-detail') {
+    params.set('tab', 'tasks'); params.set('view', 'detail'); params.set('id', route.task.id)
+  } else if (route.kind === 'restore-edit') {
     params.set('tab',route.tab); params.set('form','edit'); params.set('id',route.id)
   } else if (route.kind === 'confirm-reminder') {
     params.set('confirm', route.occurrenceId)
@@ -86,23 +96,30 @@ function AuthenticatedWorkspace({ user }: { user: User }) {
   }, [])
 
   useEffect(() => {
-    if (route.kind !== 'restore-edit') return
+    if (route.kind !== 'restore-edit' && route.kind !== 'restore-task-detail') return
     let active = true
-    async function restore(tab: 'tasks' | 'reminders', id: string) {
+    async function restore(kind: 'edit' | 'detail', tab: 'tasks' | 'reminders', id: string) {
       try {
         if (tab === 'tasks') {
-          const [task] = await listTasks(userId,id)
-          if (active && task) { setRoute({kind:'task-form',task}); return }
+          const [task] = await listTasks(userId, id)
+          if (active && task) {
+            setRoute(kind === 'detail' ? { kind: 'task-detail', task } : { kind: 'task-form', task })
+            return
+          }
         } else {
           const rule = (await listReminderRules(userId)).find(item => item.id === id)
-          if (active && rule) { setRoute({kind:'reminder-form',rule}); return }
+          if (active && rule) { setRoute({ kind: 'reminder-form', rule }); return }
         }
       } catch { if (active) showToast(dict.auth.notices.unknown) }
-      if (active) navigate({kind:'tab',tab},true)
+      if (active) navigate({ kind: 'tab', tab }, true)
     }
-    void restore(route.tab,route.id)
-    return () => {active=false}
-  }, [route,userId,navigate,dict,showToast])
+    if (route.kind === 'restore-task-detail') {
+      void restore('detail', 'tasks', route.id)
+    } else {
+      void restore('edit', route.tab, route.id)
+    }
+    return () => { active = false }
+  }, [route, userId, navigate, dict, showToast])
 
   // Đồng bộ nút Back vật lý của điện thoại / trình duyệt để không bị thoát PWA khi đang ở màn hình con.
   useEffect(() => {
@@ -166,9 +183,16 @@ function AuthenticatedWorkspace({ user }: { user: User }) {
   function handleBackFromSubScreen() {
     if (route.kind === 'task-form') {
       clearTaskDraft(userId, route.task?.id)
+    } else if (route.kind === 'task-detail') {
+      clearTaskDraft(userId, route.task.id)
     }
     if (window.history.state?.fromApp) { window.history.back(); return }
-    if (route.kind === 'task-form' || (route.kind === 'restore-edit' && route.tab === 'tasks')) {
+    if (
+      route.kind === 'task-form' ||
+      route.kind === 'task-detail' ||
+      route.kind === 'restore-task-detail' ||
+      (route.kind === 'restore-edit' && route.tab === 'tasks')
+    ) {
       navigate({ kind: 'tab', tab: 'tasks' }, true)
     } else {
       navigate({ kind: 'tab', tab: 'reminders' }, true)
@@ -187,7 +211,15 @@ function AuthenticatedWorkspace({ user }: { user: User }) {
       onSignOut={handleSignOut}
       dueCount={dueCount}
     >
-      {route.kind === 'restore-edit' && <LoadingState />}
+      {(route.kind === 'restore-edit' || route.kind === 'restore-task-detail') && <LoadingState />}
+      {route.kind === 'task-detail' && (
+        <TaskDetailView
+          userId={userId}
+          task={route.task}
+          onUpdated={updated => setRoute({ kind: 'task-detail', task: updated })}
+          onDeleted={handleBackFromSubScreen}
+        />
+      )}
       {route.kind === 'reminder-form' && (
         <ReminderForm userId={userId}
           initialRule={route.rule}
@@ -249,7 +281,7 @@ function AuthenticatedWorkspace({ user }: { user: User }) {
           selectedId={route.taskId}
           userId={userId}
           onOpenCreate={() => navigate({ kind: 'task-form', task: null })}
-          onOpenEdit={task => navigate({ kind: 'task-form', task })}
+          onOpenDetail={task => navigate({ kind: 'task-detail', task })}
           onClearSelected={() => navigate({ kind: 'tab', tab: 'tasks' }, true)}
         />
       )}

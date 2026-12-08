@@ -17,14 +17,14 @@ import {
 export function TasksPage({
   userId,
   onOpenCreate,
-  onOpenEdit,
+  onOpenDetail,
   selectedId,
   onClearSelected,
 }: {
   selectedId?: string
   userId: string
   onOpenCreate: () => void
-  onOpenEdit: (task: TaskItem) => void
+  onOpenDetail: (task: TaskItem) => void
   onClearSelected?: () => void
 }) {
   const { dict, language } = useI18n()
@@ -164,7 +164,8 @@ export function TasksPage({
             return (
               <Card
                 key={task.id}
-                className={`task-card ${isCompleted ? 'is-completed' : ''}`}
+                className={`task-card task-card-interactive ${isCompleted ? 'is-completed' : ''}`}
+                onClick={() => onOpenDetail(task)}
               >
                 <div className="row-wrap">
                   {isCompleted ? (
@@ -199,27 +200,24 @@ export function TasksPage({
                     variant={isCompleted ? 'secondary' : 'success'}
                     className="btn-compact"
                     busy={togglingId === task.id}
-                    onClick={() => handleToggleStatus(task)}
+                    onClick={event => {
+                      event.stopPropagation()
+                      void handleToggleStatus(task)
+                    }}
                   >
                     {isCompleted ? dict.tasks.reopen : dict.tasks.markComplete}
                   </Button>
 
-                  <div className="rule-actions">
-                    <Button
-                      variant="secondary"
-                      className="btn-compact"
-                      onClick={() => onOpenEdit(task)}
-                    >
-                      {dict.app.edit}
-                    </Button>
-                    <Button
-                      variant="danger"
-                      className="btn-compact"
-                      onClick={() => setDeletingTask(task)}
-                    >
-                      {dict.app.delete}
-                    </Button>
-                  </div>
+                  <Button
+                    variant="danger"
+                    className="btn-compact"
+                    onClick={event => {
+                      event.stopPropagation()
+                      setDeletingTask(task)
+                    }}
+                  >
+                    {dict.app.delete}
+                  </Button>
                 </div>
               </Card>
             )

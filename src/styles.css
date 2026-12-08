@@ -247,6 +247,8 @@ p {
   gap: 6px;
   font-weight: 600;
   font-size: 0.92rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .field-group {
@@ -269,7 +271,9 @@ p {
 input:not([type="checkbox"]),
 textarea,
 select {
+  display: block;
   width: 100%;
+  max-width: 100%;
   min-width: 0;
   font: inherit;
   color: var(--ink);
@@ -277,6 +281,14 @@ select {
   border: 2px solid var(--blue-soft);
   border-radius: 14px;
   padding: 11px 13px;
+}
+
+input[type="time"],
+input[type="datetime-local"] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-height: 46px;
+  line-height: 1.3;
 }
 
 .reminder-toggle {
@@ -598,6 +610,15 @@ select:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.task-card-interactive {
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.task-card-interactive:active {
+  transform: scale(0.985);
 }
 
 .task-card.is-completed {
