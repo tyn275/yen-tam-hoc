@@ -78,6 +78,27 @@ export async function createReminderRules(
   return (data ?? []) as ReminderRule[]
 }
 
+export async function importTimetableRules(
+  items: Array<{ content: string; remindAt: string; weekdays: number[] }>,
+  startsOn: string,
+) {
+  if (items.length === 0) return [] as ReminderRule[]
+  const rows = items.map(item => ({
+    channel: 'Teams',
+    channels: ['Teams'],
+    content: item.content,
+    starts_on: startsOn,
+    ends_on: null,
+    repeat_mode: 'weekly' as const,
+    weekdays: [...item.weekdays].sort((a, b) => a - b),
+    remind_at: item.remindAt,
+    enabled: true,
+  }))
+  const { data, error } = await supabase.from('reminder_rules').insert(rows).select(RULE_COLUMNS)
+  if (error) throw error
+  return (data ?? []) as ReminderRule[]
+}
+
 export async function updateReminderRules(ruleId: string, channels: string[], mode: RepeatMode,
   weekdays: number[], remindAt: string, details: Pick<ReminderRule, "content" | "starts_on" | "ends_on">) {
   const { data, error } = await supabase.rpc('edit_reminder_schedule', {
