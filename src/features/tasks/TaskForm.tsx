@@ -1,5 +1,5 @@
 import { RequiredMark } from '../../components/RequiredMark'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { TaskDatePicker } from './TaskDatePicker'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
@@ -79,10 +79,13 @@ export function TaskForm({
     window.addEventListener('focus', refresh)
     return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh) }
   }, [])
-  const suggested = defaultReminder(dueLocal)
-  const reminderLocal = automaticReminder
-    ? (suggested >= minimum || suggested === savedReminder ? suggested : '')
-    : draft.reminderLocal
+  const suggested = useMemo(() => {
+    if (!remind) return ''
+    const value = defaultReminder(dueLocal)
+    const earliest = toVietnamDateTimeLocalValue(Date.now() + 60000)
+    return value >= earliest || value === savedReminder ? value : ''
+  }, [dueLocal, savedReminder, remind])
+  const reminderLocal = automaticReminder ? suggested : draft.reminderLocal
   const [busy, setBusy] = useState(false)
   type FieldError = { field: string; key: 'validationTitle' | 'validationDue' | 'pastDeadline' | 'invalidReminder' | 'afterDue' | 'pastReminder' }
   const [fieldError, setFieldError] = useState<FieldError | null>(null)

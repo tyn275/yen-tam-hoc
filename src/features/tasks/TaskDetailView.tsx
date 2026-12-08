@@ -5,42 +5,25 @@ import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { useToast } from '../../components/Toast'
 import { useI18n } from '../../lib/i18n'
 import { formatDateTimeSmart } from '../../lib/i18n/format'
-import { TaskForm } from './TaskForm'
 import { deleteTask, setTaskCompleted, type TaskItem } from './tasks'
 
 export function TaskDetailView({
-  userId,
+  onEdit,
   task,
   onUpdated,
   onDeleted,
 }: {
-  userId: string
+  onEdit: () => void
   task: TaskItem
   onUpdated: (next: TaskItem) => void
   onDeleted: (taskId: string) => void
 }) {
   const { dict, language } = useI18n()
   const { showToast } = useToast()
-  const [editing, setEditing] = useState(false)
   const [statusBusy, setStatusBusy] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [deleteBusy, setDeleteBusy] = useState(false)
 
-  if (editing && !task.completed_at) {
-    return (
-      <TaskForm
-        key={userId + task.id + '-edit'}
-        userId={userId}
-        initialTask={task}
-        onSaved={saved => {
-          showToast(dict.tasks.saveSuccess)
-          onUpdated(saved)
-          setEditing(false)
-        }}
-        onCancel={() => setEditing(false)}
-      />
-    )
-  }
 
   const isCompleted = Boolean(task.completed_at)
   const isOverdue =
@@ -131,7 +114,7 @@ export function TaskDetailView({
         </div>
       </Card>
 
-      {!isCompleted && <Button variant="primary" fullWidth onClick={() => setEditing(true)}>
+      {!isCompleted && <Button variant="primary" fullWidth onClick={onEdit}>
         {dict.app.edit}
       </Button>}
 

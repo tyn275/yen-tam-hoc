@@ -111,11 +111,14 @@ export function ConfirmReminderView({
       )}
 
       <Card className="stack-sm">
-        <div className="detail-row">
+        <div className="detail-row confirm-channels">
           <span>{dict.confirm.channelField}</span>
           <div className="row-wrap">{(occurrence.channels ?? [occurrence.channel]).map(name => <span key={name} className="tag tag-blue">{name}</span>)}</div>
-          {occurrence.content && <strong>{occurrence.content}</strong>}
         </div>
+        {occurrence.content && <div className="detail-row confirm-content">
+          <span>{dict.reminders.contentLabel}</span>
+          <strong>{occurrence.content}</strong>
+        </div>}
         <div className="detail-row">
           <span>{dict.confirm.scheduledField}</span>
           <strong>{formatDateTimeSmart(occurrence.scheduled_at, language, dict)}</strong>

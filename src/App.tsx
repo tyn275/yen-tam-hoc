@@ -103,6 +103,7 @@ function AuthenticatedWorkspace({ user }: { user: User }) {
         if (tab === 'tasks') {
           const [task] = await listTasks(userId, id)
           if (active && task) {
+            if (kind === 'edit' && task.completed_at) { navigate({ kind: 'task-detail', task }, true); return }
             setRoute(kind === 'detail' ? { kind: 'task-detail', task } : { kind: 'task-form', task })
             return
           }
@@ -124,11 +125,12 @@ function AuthenticatedWorkspace({ user }: { user: User }) {
   // Đồng bộ nút Back vật lý của điện thoại / trình duyệt để không bị thoát PWA khi đang ở màn hình con.
   useEffect(() => {
     function handlePopState() {
+      if (route.kind === "task-form") clearTaskDraft(userId, route.task?.id)
       setRoute(parseUrlRoute())
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
-  }, [])
+  }, [route, userId])
 
   useEffect(() => {
     let active = true
@@ -187,6 +189,7 @@ function AuthenticatedWorkspace({ user }: { user: User }) {
       clearTaskDraft(userId, route.task.id)
     }
     if (window.history.state?.fromApp) { window.history.back(); return }
+    if (route.kind === 'task-form' && route.task) { navigate({ kind: 'task-detail', task: route.task }, true); return }
     if (
       route.kind === 'task-form' ||
       route.kind === 'task-detail' ||
@@ -214,7 +217,7 @@ function AuthenticatedWorkspace({ user }: { user: User }) {
       {(route.kind === 'restore-edit' || route.kind === 'restore-task-detail') && <LoadingState />}
       {route.kind === 'task-detail' && (
         <TaskDetailView
-          userId={userId}
+          onEdit={() => navigate({ kind: 'task-form', task: route.task })}
           task={route.task}
           onUpdated={updated => setRoute({ kind: 'task-detail', task: updated })}
           onDeleted={handleBackFromSubScreen}

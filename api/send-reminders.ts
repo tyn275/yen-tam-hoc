@@ -328,24 +328,43 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
     else sent++
   }
 
+  let hadError = false
+  function recordError(stage: string, err: unknown) {
+    hadError = true
+    const code = err && typeof err === 'object' && 'code' in err ? err.code : undefined
+    console.error('send-reminders', stage, code, err instanceof Error ? err.message : 'Database operation failed')
+  }
+
   try {
     const scheduled = await supabaseAdmin.rpc('enqueue_upcoming_occurrences')
     if (scheduled.error) throw scheduled.error
-    const deadline = Date.now() + 16000
-    do {
-      let claimed = 0
-      for (const kind of ['reminder','task'] as const) {
+  } catch (err) { recordError('enqueue_upcoming_occurrences', err) }
+
+  const deadline = Date.now() + 16000
+  const stopped = new Set<string>()
+  do {
+    let claimed = 0
+    for (const kind of ['reminder', 'task'] as const) {
+      if (stopped.has(kind)) continue
+      try {
         const { data, error } = await supabaseAdmin.rpc(kind === 'task' ? 'claim_task_deliveries' : 'claim_push_deliveries')
         if (error) throw error
         const jobs = (data ?? []) as ClaimedDelivery[]
         claimed += jobs.length
         const outcomes = await Promise.allSettled(jobs.map(job => deliver(kind, job)))
-        if (outcomes.some(result => result.status === 'rejected')) throw new Error('Delivery update failed')
+        for (const outcome of outcomes) {
+          if (outcome.status === 'rejected') {
+            recordError(kind + ' delivery update', outcome.reason)
+            stopped.add(kind)
+          }
+        }
+      } catch (err) {
+        recordError(kind + ' claim', err)
+        stopped.add(kind)
       }
-      if (!claimed) break
-    } while (Date.now() < deadline)
-    res.status(200).json({ ok: true, sent, failed })
-  } catch {
-    res.status(500).json({ ok: false, sent, failed, error: 'Không thể xử lý hàng đợi thông báo' })
-  }
+    }
+    if (!claimed) break
+  } while (Date.now() < deadline)
+  if (hadError) res.status(500).json({ ok: false, sent, failed, error: 'Không thể xử lý hàng đợi thông báo' })
+  else res.status(200).json({ ok: true, sent, failed })
 }

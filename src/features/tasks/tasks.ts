@@ -40,6 +40,8 @@ export async function listTasks(userId: string, selectedId?: string) {
     .eq('user_id', userId)
     .is('deleted_at', null)
     .order('due_at', { ascending: true })
+    .order('created_at', { ascending: false })
+    .order('id')
   if (selectedId) query = query.eq('id', selectedId)
   const { data, error } = await query
   if (error) throw error

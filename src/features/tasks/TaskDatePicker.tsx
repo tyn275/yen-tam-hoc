@@ -12,7 +12,7 @@ interface Props {
 }
 
 export function TaskDatePicker({ label, value, min, max, onChange, ...field }: Props) {
-  const { dict } = useI18n()
+  const { dict, language } = useI18n()
   const [date, time = ''] = value.split('T')
   function update(day: string, clock: string) {
     onChange(day || clock ? day + 'T' + clock : '')
@@ -33,7 +33,7 @@ export function TaskDatePicker({ label, value, min, max, onChange, ...field }: P
               try { event.currentTarget.showPicker?.() } catch { /* Dùng bộ chọn mặc định của thiết bị. */ }
             }}
             onChange={event => isTime ? update(date, event.target.value) : update(event.target.value, time)} />
-          <span aria-hidden="true">{isTime ? time || 'hh:mm' : date ? date.split('-').reverse().join('/') : 'dd/mm/yyyy'}</span>
+          <span aria-hidden="true">{isTime ? time || 'hh:mm' : date ? (language === 'ja' ? date.replaceAll('-', '/') : date.split('-').reverse().join('/')) : language === 'ja' ? 'yyyy/mm/dd' : 'dd/mm/yyyy'}</span>
         </span>
       </label>
     })}
