@@ -57,7 +57,7 @@ export function TaskForm({
   const savedReminder = initialTask?.notify_at ? toVietnamDateTimeLocalValue(initialTask.notify_at) : ''
   const savedDeadline = initialTask?.due_at ? toVietnamDateTimeLocalValue(initialTask.due_at) : ''
   const automaticReminder = draft.automaticReminder ?? (!savedReminder || savedReminder === defaultReminder(savedDeadline))
-  const reminderLocal = automaticReminder && dueLocal ? defaultReminder(dueLocal) : draft.reminderLocal
+  const reminderLocal = automaticReminder ? defaultReminder(dueLocal) : draft.reminderLocal
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<'validationTitle' | 'validationDue' | 'invalidReminder' | 'pastReminder' | 'afterDue' | 'unknown' | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -155,12 +155,12 @@ export function TaskForm({
             type="datetime-local"
             value={dueLocal}
             onChange={event => {
-              change({ dueLocal: event.target.value, automaticReminder })
+              change({ dueLocal: event.target.value })
             }}
           />
         </label>
 
-        <label className="reminder-toggle"><input type="checkbox" checked={remind} onChange={() => change({ remind: !remind, automaticReminder })} /> {dict.tasks.reminderToggle}</label>
+        <label className="reminder-toggle"><input type="checkbox" checked={remind} onChange={() => change({ remind: !remind })} /> {dict.tasks.reminderToggle}</label>
         {remind && <label className="field-label">{dict.tasks.reminderDate}
           <input type="datetime-local" value={reminderLocal} max={dueLocal || undefined}
             onChange={event => change({ reminderLocal: event.target.value, automaticReminder: !event.target.value })} />
