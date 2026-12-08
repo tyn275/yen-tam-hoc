@@ -131,7 +131,7 @@ export const vi = {
   },
   tasks: {
     important: "Quan trọng", remindBefore: "Nhắc trước hạn",
-    reminderToggle: 'Nhắc tôi', reminderDate: 'Ngày và giờ nhắc (giờ Việt Nam)',
+    reminderToggle: 'Nhắc tôi', reminderDate: 'Thời gian nhắc',
     invalidReminder: 'Hãy chọn ngày và giờ nhắc.', afterDue: 'Giờ nhắc phải bằng hoặc trước thời hạn.',
     date: 'Ngày',
     hour: 'Giờ', minute: 'Phút',
