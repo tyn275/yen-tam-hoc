@@ -9,15 +9,9 @@ import { formatDateTimeSmart, formatTimeHm } from '../../lib/i18n/format'
 import {
   confirmReminderOccurrence,
   getOccurrenceById,
-  type Channel,
   type ConfirmReminderResult,
   type ReminderOccurrence,
 } from './reminders'
-
-const CHANNEL_URLS: Record<Channel, string> = {
-  Teams: 'https://teams.microsoft.com',
-  Slack: 'https://app.slack.com',
-}
 
 export function ConfirmReminderView({
   userId,
@@ -137,17 +131,6 @@ export function ConfirmReminderView({
         </div>
       </Card>
 
-      {!isConfirmed && (
-        <a
-          href={CHANNEL_URLS[occurrence.channel]}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="btn btn-secondary btn-full"
-          style={{ textDecoration: 'none' }}
-        >
-          ↗ {dict.confirm.openChannelApp(occurrence.channel)}
-        </a>
-      )}
 
       {isFuture && !isConfirmed && (
         <InlineAlert tone="warning">{dict.confirm.notDueYet}</InlineAlert>
