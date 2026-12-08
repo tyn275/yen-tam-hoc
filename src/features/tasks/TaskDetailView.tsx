@@ -26,7 +26,7 @@ export function TaskDetailView({
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [deleteBusy, setDeleteBusy] = useState(false)
 
-  if (editing) {
+  if (editing && !task.completed_at) {
     return (
       <TaskForm
         key={userId + task.id + '-edit'}
@@ -84,7 +84,7 @@ export function TaskDetailView({
     <div className="stack">
       <h1>{dict.tasks.detailTitle}</h1>
 
-      <Card className="stack">
+      <Card className={task.important ? "stack priority-card" : "stack"}>
         <div className="row-wrap">
           {isCompleted ? (
             <span className="tag tag-green">✔ {dict.tasks.statusCompleted}</span>
@@ -92,7 +92,7 @@ export function TaskDetailView({
             <span className="tag tag-neutral">○ {dict.tasks.statusPending}</span>
           )}
           {isOverdue && <span className="tag tag-overdue">⚠ {dict.tasks.overdueTag}</span>}
-          {task.important && <span className="tag tag-blue">★ {dict.tasks.important}</span>}
+          {task.important && <span className="tag tag-blue">{dict.tasks.important}</span>}
           {task.subject_name && <span className="tag tag-blue">{task.subject_name}</span>}
         </div>
 
@@ -131,9 +131,9 @@ export function TaskDetailView({
         </div>
       </Card>
 
-      <Button variant="primary" fullWidth onClick={() => setEditing(true)}>
+      {!isCompleted && <Button variant="primary" fullWidth onClick={() => setEditing(true)}>
         {dict.app.edit}
-      </Button>
+      </Button>}
 
       <Button
         variant={isCompleted ? 'secondary' : 'success'}

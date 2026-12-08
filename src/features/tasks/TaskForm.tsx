@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { TaskDatePicker } from './TaskDatePicker'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { InlineAlert } from '../../components/InlineAlert'
@@ -153,7 +154,7 @@ export function TaskForm({
 
     function pointToField(name: string, key: FieldError["key"]) {
       const input = form.elements.namedItem(name)
-      if (!(input instanceof HTMLInputElement)) return
+      if (!(input instanceof HTMLElement)) return
       input.focus()
       setFieldError({ field: name, key })
       input.scrollIntoView({ block: 'center' })
@@ -217,19 +218,10 @@ export function TaskForm({
           {validationHint("title")}
         </label>
 
-        <label className="field-label">
-          {dict.tasks.dueField}
-          <input
-            type="datetime-local"
-            {...fieldProps("deadline")}
-            min={minimum}
-            value={dueLocal}
-            onChange={event => {
-              selectTime('deadline', event.target.value)
-            }}
-          />
+        <div className="field-label">{dict.tasks.dueField}
+          <TaskDatePicker {...fieldProps("deadline")} label={dict.tasks.dueField} value={dueLocal} min={minimum} onChange={v=>selectTime('deadline',v)} />
           {validationHint("deadline")}
-        </label>
+        </div>
 
         <Button variant="chip" className="task-important" active={important} onClick={() => change({ important: !important })}>{important ? '★' : '☆'} {dict.tasks.important}</Button>
         <label className="field-label">
@@ -252,11 +244,10 @@ export function TaskForm({
           />
         </label>
         <label className="reminder-toggle"><input type="checkbox" checked={remind} onChange={() => change({ remind: !remind })} /> {dict.tasks.reminderToggle}</label>
-        {remind && <label className="field-label">{dict.tasks.reminderDate}
-          <input {...fieldProps("reminder")} type="datetime-local" value={reminderLocal} min={minimum} max={dueLocal || undefined}
-            onChange={event => selectTime('reminder', event.target.value)} />
+        {remind && <div className="field-label">{dict.tasks.reminderDate}
+          <TaskDatePicker {...fieldProps("reminder")} label={dict.tasks.reminderDate} value={reminderLocal} min={minimum} max={dueLocal || undefined} onChange={v=>selectTime('reminder',v)} />
           {validationHint("reminder")}
-        </label>}
+        </div>}
       </Card>
 
       {saveFailed && <InlineAlert tone="error">{dict.auth.notices.unknown}</InlineAlert>}

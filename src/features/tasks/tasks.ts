@@ -77,6 +77,7 @@ export async function updateTask(taskId: string, input: TaskInput) {
       note: input.note?.trim() || null,
     })
     .eq('id', taskId)
+    .is('completed_at', null)
     .is('deleted_at', null)
     .select(TASK_COLUMNS)
     .single()

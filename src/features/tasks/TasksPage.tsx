@@ -164,7 +164,7 @@ export function TasksPage({
             return (
               <Card
                 key={task.id}
-                className={`task-card task-card-interactive ${isCompleted ? 'is-completed' : ''}`}
+                className={`task-card task-card-interactive ${task.important ? "priority-card" : ""} ${isCompleted ? 'is-completed' : ''}`}
                 onClick={() => onOpenDetail(task)}
               >
                 <div className="row-wrap">
@@ -179,7 +179,7 @@ export function TasksPage({
                   )}
                 </div>
 
-                <div className="task-title">{task.important && <span aria-label={dict.tasks.important}>⭐ </span>}{task.title}</div>
+                <div className="task-title">{task.important && <span className="sr-only">{dict.tasks.important} </span>}{task.title}</div>
 
                 {task.note && <p style={{ fontSize: '0.88rem' }}>{task.note}</p>}
 
