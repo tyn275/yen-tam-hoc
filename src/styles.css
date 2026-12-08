@@ -973,8 +973,9 @@ input[type="date"] {
 }
 .card.priority-card { background: #fff9e8; }
 .task-date-pair { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 10px; }
-.native-date-label { display: grid; min-width: 0; gap: 4px; }
-.native-date-field { position: relative; min-width: 0; }
+.native-date-label { display: grid; grid-template-rows: auto 1fr; min-width: 0; gap: 4px; }
+.native-date-field { position: relative; display: grid; min-width: 0; }
+.native-date-field > input { height: 100%; box-sizing: border-box; }
 .native-date-field > span {
   position: absolute;
   inset: 2px;
