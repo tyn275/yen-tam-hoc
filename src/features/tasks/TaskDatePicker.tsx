@@ -1,4 +1,3 @@
-import { IPhoneDateField } from './IPhoneDateField'
 import { useI18n } from '../../lib/i18n'
 
 interface Props {
@@ -25,10 +24,6 @@ export function TaskDatePicker({ label, value, min, max, onChange, ...field }: P
       const caption = isTime ? dict.tasks.hour : dict.tasks.date
       const lower = isTime ? (date === min.slice(0,10) ? min.slice(11) : undefined) : min.slice(0,10)
       const upper = isTime ? (date && date === max?.slice(0,10) ? max.slice(11) : undefined) : max?.slice(0,10)
-      if (!isTime && /iPhone/.test(navigator.userAgent)) {
-        return <IPhoneDateField key={type} {...field} label={label} date={date} time={time} min={min} max={max}
-          onSelect={day => update(day, time)} />
-      }
       return <label key={type} className="native-date-label">
         <small>{caption}</small>
         <span className="native-date-field">

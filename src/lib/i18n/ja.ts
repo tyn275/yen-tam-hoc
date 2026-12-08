@@ -135,7 +135,6 @@ export const ja: Dictionary = {
     important: "重要", remindBefore: "期限前に通知",
     reminderToggle: '通知する', reminderDate: '通知日時',
     invalidReminder: '通知日時を選んでください。', afterDue: '通知日時は期限以前に設定してください。',
-    month: '月', year: '年',
     date: '日付',
     hour: '時', minute: '分',
     pastDeadline: '未来の期限を選んでください。',
