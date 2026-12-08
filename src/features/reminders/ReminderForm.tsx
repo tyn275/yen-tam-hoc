@@ -37,9 +37,9 @@ export function ReminderForm({
     let active = true
     listSavedChannels(userId).then(names => {
       if (active) setSaved(current => [...new Set([...names,...current])])
-    }).catch(() => { if (active) setError(dict.reminders.channelLoadError) })
+    }).catch(() => { if (active) setError('') })
     return () => {active=false}
-  },[userId,dict.reminders.channelLoadError])
+  },[userId])
 
   async function addChannel(event: FormEvent) {
     event.preventDefault()
@@ -62,7 +62,7 @@ export function ReminderForm({
     initialRule ? [initialRule.remind_at.slice(0, 5)] : ['20:00'],
   )
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<'channelLoadError' | 'pickChannel' | 'validationPickTime' | 'validationUniqueTimes' | 'validationPickDay' | 'duplicateRule' | 'saveFailed' | ''>('')
 
   function toggleWeekday(day: number) {
     setError('')
@@ -76,18 +76,18 @@ export function ReminderForm({
     if (busy) return
 
     const selected = channels
-    if (!selected.length) {setError(dict.reminders.pickChannel); return}
+    if (!selected.length) {setError(''); return}
     const cleanedTimes = times.map(item => item.trim()).filter(Boolean)
     if (!cleanedTimes.length) {
-      setError(dict.reminders.validationPickTime)
+      setError('')
       return
     }
     if (new Set(cleanedTimes).size !== cleanedTimes.length) {
-      setError(dict.reminders.validationUniqueTimes)
+      setError('')
       return
     }
     if (mode === 'weekly' && !weekdays.length) {
-      setError(dict.reminders.validationPickDay)
+      setError('')
       return
     }
 
@@ -99,7 +99,7 @@ export function ReminderForm({
       if (existing.some(rule => rule.id !== initialRule?.id && rule.enabled && selected.includes(rule.channel)
         && rule.repeat_mode === mode && cleanedTimes.includes(rule.remind_at.slice(0,5))
         && (mode === 'daily' || [...rule.weekdays].sort().join(',') === selectedDays))) {
-        setError(dict.reminders.duplicateRule)
+        setError('')
         return
       }
       if (initialRule) {
@@ -117,7 +117,7 @@ export function ReminderForm({
       }
     } catch (err) {
       setError(err && typeof err === 'object' && 'code' in err && err.code === '23505'
-        ? dict.reminders.duplicateRule : dict.reminders.saveFailed)
+        ? 'duplicateRule' : 'saveFailed')
     } finally {
       setBusy(false)
     }
@@ -241,7 +241,7 @@ export function ReminderForm({
         )}
       </Card>
 
-      {error && <InlineAlert tone="error">{error}</InlineAlert>}
+      {error && <InlineAlert tone="error">{dict.reminders[error]}</InlineAlert>}
 
       <Button type="submit" variant="primary" fullWidth busy={busy}>
         {dict.reminders.saveRule}
