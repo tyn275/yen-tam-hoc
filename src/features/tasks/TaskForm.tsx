@@ -155,7 +155,7 @@ export function TaskForm({
           />
         </label>
 
-        <label><input type="checkbox" checked={remind} onChange={toggleReminder} /> {dict.tasks.reminderToggle}</label>
+        <label className="reminder-toggle"><input type="checkbox" checked={remind} onChange={toggleReminder} /> {dict.tasks.reminderToggle}</label>
         {remind && <label className="field-label">{dict.tasks.reminderDate}
           <input type="datetime-local" value={reminderLocal} max={dueLocal || undefined}
             onChange={event => change({ reminderLocal: event.target.value })} />

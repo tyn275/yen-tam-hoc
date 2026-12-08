@@ -262,7 +262,7 @@ p {
   padding: 0;
 }
 
-input,
+input:not([type="checkbox"]),
 textarea,
 select {
   width: 100%;
@@ -273,6 +273,20 @@ select {
   border: 2px solid var(--blue-soft);
   border-radius: 14px;
   padding: 11px 13px;
+}
+
+.reminder-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.reminder-toggle input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
 }
 
 input[type="time"] {
