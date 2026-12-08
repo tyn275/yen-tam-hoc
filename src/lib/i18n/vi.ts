@@ -62,6 +62,9 @@ export const vi = {
     },
   },
   reminders: {
+    customChannel: "Tên kênh khác",
+    addChannel: "Thêm kênh",
+    pickChannel: "Chọn hoặc nhập ít nhất một kênh.",
     duplicateRule: "Lịch nhắc này đã tồn tại.",
     pageTitle: 'Lịch nhắc',
     todayTitle: 'Hôm nay',

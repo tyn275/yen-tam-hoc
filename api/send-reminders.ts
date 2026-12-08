@@ -17,7 +17,7 @@ export interface VercelResponseLike {
 
 interface ClaimedDelivery {
   id: string
-  channel?: 'Teams' | 'Slack'
+  channel?: string
   title?: string
   scheduled_at: string
   subscription_id: string

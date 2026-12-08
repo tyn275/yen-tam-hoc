@@ -708,4 +708,30 @@ to authenticated;
 -- Tạo sẵn lượt nhắc kế tiếp cho các lịch đã có từ trước (nếu có).
 select public.enqueue_upcoming_occurrences();
 
+
+-- Cho phép tên kênh tự nhập cả trên lịch gốc và bản chụp của từng lượt nhắc.
+alter table public.reminder_rules drop constraint if exists reminder_rules_channel_check;
+alter table public.reminder_rules add constraint reminder_rules_channel_check
+  check(channel=btrim(channel) and length(channel) between 1 and 80);
+alter table public.reminder_occurrences drop constraint if exists reminder_occurrences_channel_check;
+alter table public.reminder_occurrences add constraint reminder_occurrences_channel_check
+  check(channel=btrim(channel) and length(channel) between 1 and 80);
+
+-- Mở rộng một lịch thành nhiều kênh trong cùng giao dịch; lỗi trùng lịch sẽ hoàn tác cả nhóm.
+create or replace function public.edit_reminder_channels(p_id uuid, p_channels text[], p_mode text,
+  p_days smallint[], p_time time) returns setof public.reminder_rules
+language plpgsql security invoker set search_path='' as $$
+declare original public.reminder_rules;
+begin
+  if coalesce(cardinality(p_channels),0)=0 then raise exception 'Thiếu kênh'; end if;
+  update public.reminder_rules set channel=p_channels[1], repeat_mode=p_mode, weekdays=p_days,
+    remind_at=p_time, enabled=true where id=p_id and user_id=auth.uid() and deleted_at is null
+    returning * into strict original;
+  return next original;
+  return query insert into public.reminder_rules(channel,repeat_mode,weekdays,remind_at)
+    select item,p_mode,p_days,p_time from unnest(p_channels[2:]) as item returning *;
+end $$;
+revoke all on function public.edit_reminder_channels(uuid,text[],text,smallint[],time) from public,anon;
+grant execute on function public.edit_reminder_channels(uuid,text[],text,smallint[],time) to authenticated;
+
 commit;

@@ -7,8 +7,7 @@ import { formatWeekdayShort } from '../../lib/i18n/format'
 import {
   listReminderRules,
   createReminderRules,
-  updateReminderRule,
-  type Channel,
+  updateReminderRules,
   type ReminderRule,
   type RepeatMode,
 } from './reminders'
@@ -28,7 +27,17 @@ export function ReminderForm({
 }) {
   const { dict } = useI18n()
   const isEditing = Boolean(initialRule)
-  const [channel, setChannel] = useState<Channel>(initialRule?.channel ?? 'Teams')
+  const [channels, setChannels] = useState<string[]>([initialRule?.channel ?? 'Teams'])
+  const [draft, setDraft] = useState('')
+  function includeDraft() {
+    const value = draft.trim()
+    const known = ['Teams','Slack',...channels].find(item => item.toLowerCase() === value.toLowerCase())
+    const next = value ? [...new Set([...channels,known ?? value])] : channels
+    setChannels(next)
+    setDraft('')
+    setError('')
+    return next
+  }
   const [mode, setMode] = useState<RepeatMode>(initialRule?.repeat_mode ?? 'daily')
   const [weekdays, setWeekdays] = useState<number[]>(initialRule?.weekdays ?? [])
   const [times, setTimes] = useState<string[]>(
@@ -48,6 +57,8 @@ export function ReminderForm({
     event.preventDefault()
     if (busy) return
 
+    const selected = includeDraft()
+    if (!selected.length) {setError(dict.reminders.pickChannel); return}
     const cleanedTimes = times.map(item => item.trim()).filter(Boolean)
     if (!cleanedTimes.length) {
       setError(dict.reminders.validationPickTime)
@@ -67,23 +78,23 @@ export function ReminderForm({
     try {
       const existing = await listReminderRules(userId)
       const selectedDays = [...weekdays].sort().join(',')
-      if (existing.some(rule => rule.id !== initialRule?.id && rule.enabled && rule.channel === channel
+      if (existing.some(rule => rule.id !== initialRule?.id && rule.enabled && selected.includes(rule.channel)
         && rule.repeat_mode === mode && cleanedTimes.includes(rule.remind_at.slice(0,5))
         && (mode === 'daily' || [...rule.weekdays].sort().join(',') === selectedDays))) {
         setError(dict.reminders.duplicateRule)
         return
       }
       if (initialRule) {
-        const updated = await updateReminderRule(
+        const updated = await updateReminderRules(
           initialRule.id,
-          channel,
+          selected,
           mode,
           weekdays,
           cleanedTimes[0],
         )
-        onSaved([updated])
+        onSaved(updated)
       } else {
-        const created = await createReminderRules(channel, mode, weekdays, cleanedTimes)
+        const created = await createReminderRules(selected, mode, weekdays, cleanedTimes)
         onSaved(created)
       }
     } catch (err) {
@@ -102,13 +113,13 @@ export function ReminderForm({
         <fieldset className="field-group">
           <legend className="field-legend">{dict.reminders.channelLabel}</legend>
           <div className="row-wrap">
-            {(['Teams', 'Slack'] as const).map(item => (
+            {Array.from(new Set(['Teams','Slack',...channels])).map(item => (
               <Button
                 key={item}
                 variant="chip"
-                active={channel === item}
+                active={channels.includes(item)}
                 onClick={() => {
-                  setChannel(item)
+                  setChannels(current => current.includes(item) ? current.filter(c => c !== item) : [...current,item])
                   setError('')
                 }}
               >
@@ -116,6 +127,11 @@ export function ReminderForm({
               </Button>
             ))}
           </div>
+          <label className="field-label">{dict.reminders.customChannel}
+            <input value={draft} maxLength={80} onChange={event => setDraft(event.target.value)}
+              onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); includeDraft() } }} />
+          </label>
+          <Button variant="secondary" disabled={!draft.trim()} onClick={includeDraft}>{dict.reminders.addChannel}</Button>
         </fieldset>
 
         <fieldset className="field-group">

@@ -64,6 +64,9 @@ export const ja: Dictionary = {
     },
   },
   reminders: {
+    customChannel: "その他のチャンネル名",
+    addChannel: "チャンネルを追加",
+    pickChannel: "チャンネルを選択するか、名前を入力してください。",
     duplicateRule: "このリマインダーはすでに登録されています。",
     pageTitle: 'リマインド設定',
     todayTitle: '今日',

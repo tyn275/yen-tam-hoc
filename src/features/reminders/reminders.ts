@@ -1,7 +1,7 @@
 import { toVietnamParts } from '../../lib/i18n/format'
 import { supabase } from '../../lib/supabase'
 
-export type Channel = 'Teams' | 'Slack'
+export type Channel = string
 export type RepeatMode = 'daily' | 'weekly'
 
 export interface ReminderRule {
@@ -53,46 +53,32 @@ export async function listReminderRules(userId: string) {
 }
 
 export async function createReminderRules(
-  channel: Channel,
+  channels: Channel[],
   mode: RepeatMode,
   weekdays: number[],
   times: string[],
 ) {
   // Gửi các mốc giờ trong cùng một lệnh insert để lưu nguyên vẹn nhóm lịch.
-  const rows = times.map(time => ({
+  const rows = channels.flatMap(channel => times.map(time => ({
     channel,
     repeat_mode: mode,
     weekdays: mode === 'weekly' ? [...weekdays].sort((a, b) => a - b) : [],
     remind_at: time,
     enabled: true,
-  }))
+  })))
   const { data, error } = await supabase.from('reminder_rules').insert(rows).select(RULE_COLUMNS)
   if (error) throw error
   return (data ?? []) as ReminderRule[]
 }
 
-export async function updateReminderRule(
-  ruleId: string,
-  channel: Channel,
-  mode: RepeatMode,
-  weekdays: number[],
-  remindAt: string,
-) {
-  const { data, error } = await supabase
-    .from('reminder_rules')
-    .update({
-      channel,
-      repeat_mode: mode,
-      weekdays: mode === 'weekly' ? [...weekdays].sort((a, b) => a - b) : [],
-      remind_at: remindAt,
-      enabled: true,
-    })
-    .eq('id', ruleId)
-    .is('deleted_at', null)
-    .select(RULE_COLUMNS)
-    .single()
+export async function updateReminderRules(ruleId: string, channels: string[], mode: RepeatMode,
+  weekdays: number[], remindAt: string) {
+  const { data, error } = await supabase.rpc('edit_reminder_channels', {
+    p_id: ruleId, p_channels: channels, p_mode: mode,
+    p_days: mode === 'weekly' ? [...weekdays].sort((a,b) => a-b) : [], p_time: remindAt,
+  })
   if (error) throw error
-  return data as ReminderRule
+  return data as ReminderRule[]
 }
 
 export async function deleteReminderRule(ruleId: string) {
