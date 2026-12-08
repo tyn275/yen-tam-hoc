@@ -21,6 +21,11 @@ interface Draft {
   automaticReminder?: boolean
 }
 
+function defaultReminder(deadline: string) {
+  const due = fromVietnamDateTimeLocalValue(deadline)
+  return due ? toVietnamDateTimeLocalValue(new Date(Date.parse(due) - 3600000).toISOString()) : ''
+}
+
 function readDraft(key: string, initial: Draft): Draft {
   try {
     const draft = JSON.parse(sessionStorage.getItem(key) ?? 'null')
@@ -48,7 +53,11 @@ export function TaskForm({
     important: initialTask?.important ?? false, remind: Boolean(initialTask?.notify_at),
     reminderLocal: initialTask?.notify_at ? toVietnamDateTimeLocalValue(initialTask.notify_at) : '',
   }))
-  const { title, dueLocal, subjectName, note, important, remind, reminderLocal } = draft
+  const { title, dueLocal, subjectName, note, important, remind } = draft
+  const savedReminder = initialTask?.notify_at ? toVietnamDateTimeLocalValue(initialTask.notify_at) : ''
+  const savedDeadline = initialTask?.due_at ? toVietnamDateTimeLocalValue(initialTask.due_at) : ''
+  const automaticReminder = draft.automaticReminder ?? (!savedReminder || savedReminder === defaultReminder(savedDeadline))
+  const reminderLocal = automaticReminder && dueLocal ? defaultReminder(dueLocal) : draft.reminderLocal
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<'validationTitle' | 'validationDue' | 'invalidReminder' | 'pastReminder' | 'afterDue' | 'unknown' | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -62,20 +71,6 @@ export function TaskForm({
   function change(patch: Partial<Draft>) {
     setDraft(previous => ({ ...previous, ...patch }))
     setError(null)
-  }
-  function defaultReminder(deadline: string) {
-    const due = fromVietnamDateTimeLocalValue(deadline)
-    return due ? toVietnamDateTimeLocalValue(new Date(Date.parse(due) - 3600000).toISOString()) : ''
-  }
-  const automaticReminder = draft.automaticReminder ?? !reminderLocal
-  function changeDeadline(deadline: string) {
-    change(remind && automaticReminder
-      ? { dueLocal: deadline, reminderLocal: defaultReminder(deadline), automaticReminder: true }
-      : { dueLocal: deadline })
-  }
-  function toggleReminder() {
-    change({ remind: !remind, automaticReminder,
-      reminderLocal: !remind && automaticReminder ? defaultReminder(dueLocal) : reminderLocal })
   }
   async function enablePush() {
     setBusy(true)
@@ -160,12 +155,12 @@ export function TaskForm({
             type="datetime-local"
             value={dueLocal}
             onChange={event => {
-              changeDeadline(event.target.value)
+              change({ dueLocal: event.target.value, automaticReminder })
             }}
           />
         </label>
 
-        <label className="reminder-toggle"><input type="checkbox" checked={remind} onChange={toggleReminder} /> {dict.tasks.reminderToggle}</label>
+        <label className="reminder-toggle"><input type="checkbox" checked={remind} onChange={() => change({ remind: !remind, automaticReminder })} /> {dict.tasks.reminderToggle}</label>
         {remind && <label className="field-label">{dict.tasks.reminderDate}
           <input type="datetime-local" value={reminderLocal} max={dueLocal || undefined}
             onChange={event => change({ reminderLocal: event.target.value, automaticReminder: !event.target.value })} />
