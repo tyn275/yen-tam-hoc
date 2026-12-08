@@ -83,6 +83,7 @@ export const vi = {
       `Bạn đã kiểm tra xong. Lần nhắc tiếp theo: ${nextText}. Bây giờ bạn có thể yên tâm làm việc khác.`,
     channelLabel: 'Kênh cần kiểm tra',
     contentLabel: 'Nội dung nhắc', startDate: 'Từ ngày', endDate: 'Đến ngày', hourMinute: 'Giờ · Phút', invalidRange: 'Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.',
+    pastStartDate: 'Vui lòng chọn ngày bắt đầu từ hôm nay trở đi.',
     timeLabel: 'Thời gian nhắc',
     timeSingleLabel: 'Giờ nhắc',
     addTime: '+ Thêm giờ',

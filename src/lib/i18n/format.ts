@@ -47,6 +47,17 @@ export function formatTodayHeading(language: Language, dict: Dictionary, now = n
   return `${wd}, ${p.day}/${p.month}/${p.year}`
 }
 
+// Định dạng chuỗi ngày YYYY-MM-DD đồng nhất giữa các thiết bị mà không phụ thuộc Intl của trình duyệt.
+export function formatIsoDate(isoDate: string, language: Language) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim())
+  if (!match) return isoDate
+  const [, year, month, day] = match
+  if (language === 'ja') {
+    return `${Number(year)}年${Number(month)}月${Number(day)}日`
+  }
+  return `${day}/${month}/${year}`
+}
+
 export function formatDateTimeSmart(
   input: Date | string | number,
   language: Language,

@@ -65,10 +65,30 @@ export function ReminderForm({
   function selectDate(field: 'start' | 'end', value: string) {
     const current = vietnamToday()
     setToday(current)
-    if (value && (value < current || (field === 'end' && value < starts))) return
-    if (field === 'start') setStarts(value)
-    else setEnds(value)
-    setError('')
+    const preservedPast =
+      field === 'start'
+        ? Boolean(initialRule?.starts_on && value === initialRule.starts_on)
+        : Boolean(initialRule?.ends_on && value === initialRule.ends_on)
+
+    if (value && !preservedPast && value < current) {
+      setError('pastStartDate')
+      return
+    }
+    if (field === 'end' && value && (!starts || value < starts)) {
+      setError('invalidRange')
+      return
+    }
+    if (field === 'start') {
+      setStarts(value)
+      if (ends && (!value || ends < value)) {
+        setError('invalidRange')
+      } else {
+        setError('')
+      }
+    } else {
+      setEnds(value)
+      setError('')
+    }
   }
   const [mode, setMode] = useState<RepeatMode>(initialRule?.repeat_mode ?? 'daily')
   const [weekdays, setWeekdays] = useState<number[]>(initialRule?.weekdays ?? [])
@@ -76,7 +96,7 @@ export function ReminderForm({
     initialRule ? [initialRule.remind_at.slice(0, 5)] : ['20:00'],
   )
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<'invalidRange' | 'channelLoadError' | 'pickChannel' | 'validationPickTime' | 'validationUniqueTimes' | 'validationPickDay' | 'duplicateRule' | 'saveFailed' | ''>('')
+  const [error, setError] = useState<'invalidRange' | 'pastStartDate' | 'channelLoadError' | 'pickChannel' | 'validationPickTime' | 'validationUniqueTimes' | 'validationPickDay' | 'duplicateRule' | 'saveFailed' | ''>('')
 
   function toggleWeekday(day: number) {
     setError('')

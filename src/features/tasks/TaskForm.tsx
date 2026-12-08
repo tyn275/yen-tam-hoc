@@ -95,6 +95,11 @@ export function TaskForm({
   }
   const [saveFailed, setSaveFailed] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
+  const pendingSaveRef = useRef<{
+    trimmedTitle: string
+    dueAtIso: string | null
+    notifyAt: string | null
+  } | null>(null)
   const [status, setStatus] = useState<PushUiStatus | 'error'>('disabled')
   useEffect(() => {
     try { sessionStorage.setItem(key, JSON.stringify(draft)) } catch { /* Giữ bản nháp trong form. */ }
@@ -111,15 +116,43 @@ export function TaskForm({
   }
   function selectTime(field: 'deadline' | 'reminder', value: string) {
     const [day, clock] = value.split('T')
+    const prevValue = field === 'deadline' ? dueLocal : reminderLocal
+    const [prevDay] = prevValue.split('T')
+
+    // Khi người dùng bấm Xóa trên lịch để bỏ trống Ngày thì xóa luôn cả phần Giờ đi kèm.
+    if (prevDay && !day) {
+      if (field === 'deadline') change({ dueLocal: '' })
+      else change({ reminderLocal: '', automaticReminder: false })
+      return
+    }
+
     const minimumNow = nextMinute()
-    if (day && (day < minimumNow.slice(0,10) || (clock && value < minimumNow))) {
+    const allowedPastDay =
+      field === 'deadline' ? savedDeadline.slice(0, 10) : savedReminder.slice(0, 10)
+    if (day && day < minimumNow.slice(0, 10) && day !== allowedPastDay) {
       setFieldError({ field, key: field === 'deadline' ? 'pastDeadline' : 'pastReminder' })
       return
     }
-    if (field === 'reminder' && day && fromVietnamDateTimeLocalValue(dueLocal) && value > dueLocal) {
+
+    const allowedPastFull = field === 'deadline' ? savedDeadline : savedReminder
+    if (day && clock && value < minimumNow && value !== allowedPastFull) {
+      // Nếu vừa đổi sang Ngày hôm nay mà Giờ chọn trước đó đã qua, nhận Ngày mới và xóa Giờ cũ để người dùng chọn lại Giờ.
+      if (day !== prevDay) {
+        if (field === 'deadline') change({ dueLocal: `${day}T` })
+        else change({ reminderLocal: `${day}T`, automaticReminder: false })
+      }
+      setFieldError({ field, key: field === 'deadline' ? 'pastDeadline' : 'pastReminder' })
+      return
+    }
+
+    if (field === 'reminder' && day && clock && fromVietnamDateTimeLocalValue(dueLocal) && value > dueLocal) {
+      if (day !== prevDay && day <= dueLocal.slice(0, 10)) {
+        change({ reminderLocal: `${day}T`, automaticReminder: false })
+      }
       setFieldError({ field, key: 'afterDue' })
       return
     }
+
     if (field === 'deadline') change({ dueLocal: value })
     else change({ reminderLocal: value, automaticReminder: !value })
   }
@@ -147,7 +180,18 @@ export function TaskForm({
     try {
       const next = await enableDevicePush(language)
       setStatus(next)
-      if (next === 'enabled') dialog.current?.close()
+      if (next === 'enabled') {
+        const pending = pendingSaveRef.current
+        pendingSaveRef.current = null
+        dialog.current?.close()
+        if (pending) {
+          try {
+            await saveValidatedTask(pending.trimmedTitle, pending.dueAtIso, pending.notifyAt)
+          } catch {
+            setSaveFailed(true)
+          }
+        }
+      }
     } catch { setStatus('error') }
     finally { setBusy(false) }
   }
@@ -170,33 +214,50 @@ export function TaskForm({
       return
     }
 
-    const dueAtIso = fromVietnamDateTimeLocalValue(dueLocal)
-    if (dueLocal && !dueAtIso) {
+    // Khi chỉnh sửa mà không đổi Thời hạn / Giờ nhắc, giữ nguyên chuỗi ISO gốc (kể cả giây lẻ) để không kích hoạt nhầm trigger past_deadline hoặc gửi lại Push.
+    const parsedDueIso = fromVietnamDateTimeLocalValue(dueLocal)
+    if (dueLocal && !parsedDueIso) {
       pointToField('deadline', 'validationDue')
       return
     }
+    const dueAtIso =
+      initialTask && dueLocal && dueLocal === savedDeadline ? initialTask.due_at : parsedDueIso
 
     if (dueAtIso && Date.parse(dueAtIso) <= Date.now() &&
-      dueLocal !== (initialTask?.due_at && toVietnamDateTimeLocalValue(initialTask.due_at))) return pointToField('deadline', 'pastDeadline')
-    const notifyAt = remind ? fromVietnamDateTimeLocalValue(reminderLocal) : null
-    if (remind && !notifyAt) return pointToField('reminder', 'invalidReminder')
-    if (notifyAt && dueAtIso && notifyAt > dueAtIso) return pointToField('reminder', 'afterDue')
+      dueLocal !== savedDeadline) return pointToField('deadline', 'pastDeadline')
+
+    const parsedNotifyIso = remind ? fromVietnamDateTimeLocalValue(reminderLocal) : null
+    if (remind && !parsedNotifyIso) return pointToField('reminder', 'invalidReminder')
+    const notifyAt =
+      !remind
+        ? null
+        : initialTask && reminderLocal && reminderLocal === savedReminder
+          ? initialTask.notify_at
+          : parsedNotifyIso
+
+    if (notifyAt && dueAtIso && Date.parse(notifyAt) > Date.parse(dueAtIso)) return pointToField('reminder', 'afterDue')
     if (notifyAt && Date.parse(notifyAt) <= Date.now() &&
-      reminderLocal !== (initialTask?.notify_at && toVietnamDateTimeLocalValue(initialTask.notify_at))) return pointToField('reminder', 'pastReminder')
+      reminderLocal !== savedReminder) return pointToField('reminder', 'pastReminder')
     setBusy(true)
     setSaveFailed(false)
     try {
       if (remind) {
         const current = await inspectDevicePushStatus()
         if (current !== 'enabled') {
+          pendingSaveRef.current = { trimmedTitle, dueAtIso, notifyAt }
           setStatus(current)
           dialog.current?.showModal()
           return
         }
       }
+      pendingSaveRef.current = null
       await saveValidatedTask(trimmedTitle, dueAtIso, notifyAt)
-    } catch {
-      setSaveFailed(true)
+    } catch (err) {
+      if (err && typeof err === 'object' && 'message' in err && String(err.message).includes('past_deadline')) {
+        pointToField('deadline', 'pastDeadline')
+      } else {
+        setSaveFailed(true)
+      }
     } finally {
       setBusy(false)
     }
@@ -266,6 +327,9 @@ export function TaskForm({
         ref={dialog}
         className="account-profile"
         aria-labelledby="task-push-title"
+        onClose={() => {
+          pendingSaveRef.current = null
+        }}
       >
         <div className="stack">
           <h2 id="task-push-title">{dict.tasks.permissionPrompt}</h2>

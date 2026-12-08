@@ -85,6 +85,7 @@ export const ja: Dictionary = {
       `確認完了です。次回のリマインドは ${nextText} です。今は安心して他のことに集中できます。`,
     channelLabel: '確認するチャネル',
     contentLabel: '通知内容', startDate: '開始日', endDate: '終了日', hourMinute: '時 · 分', invalidRange: '終了日は開始日以降にしてください。',
+    pastStartDate: '開始日は今日以降の日付を選んでください。',
     timeLabel: '通知時刻',
     timeSingleLabel: '通知時刻',
     addTime: '+ 時刻を追加',

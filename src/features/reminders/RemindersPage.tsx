@@ -8,6 +8,7 @@ import { useToast } from '../../components/Toast'
 import { useI18n } from '../../lib/i18n'
 import {
   formatDateTimeSmart,
+  formatIsoDate,
   formatTodayHeading,
   formatWeekdayShort,
 } from '../../lib/i18n/format'
@@ -169,7 +170,12 @@ export function RemindersPage({
                       {rule.content && <p>{rule.content}</p>}
                       <div className="row-wrap">{(rule.channels ?? [rule.channel]).map(name =>
                         <span className="tag tag-blue" key={name}>{name}</span>)}</div>
-                      {rule.starts_on && <small>{new Date(rule.starts_on).toLocaleDateString(language,{timeZone:'UTC'})}{rule.ends_on && ' – ' + new Date(rule.ends_on).toLocaleDateString(language,{timeZone:'UTC'})}</small>}
+                      {rule.starts_on && (
+                        <small>
+                          {formatIsoDate(rule.starts_on, language)}
+                          {rule.ends_on && ` – ${formatIsoDate(rule.ends_on, language)}`}
+                        </small>
+                      )}
                     </div>
                     <div className="rule-actions">
                       <Button

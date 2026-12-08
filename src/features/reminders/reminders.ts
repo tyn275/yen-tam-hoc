@@ -165,6 +165,14 @@ export async function confirmReminderOccurrence(
   }
 }
 
+function parseIsoDateSerial(isoDate: string | null): number | null {
+  if (!isoDate) return null
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim())
+  if (!match) return null
+  const utcMs = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+  return Number.isNaN(utcMs) ? null : Math.floor(utcMs / 86400000)
+}
+
 // Tính mốc nhắc kế tiếp từ danh sách rule phía trình duyệt làm phương án dự phòng khi chưa có bản ghi occurrence.
 export function computeClientNextReminder(
   rules: ReminderRule[],
@@ -179,13 +187,15 @@ export function computeClientNextReminder(
 
   for (const rule of activeRules) {
     const [hh, mm] = rule.remind_at.slice(0, 5).split(':').map(Number)
-    const start = rule.starts_on ? Math.max(0, Date.parse(rule.starts_on) / 86400000 - base.daySerial) : 0
+    const startSerial = parseIsoDateSerial(rule.starts_on)
+    const endSerial = parseIsoDateSerial(rule.ends_on)
+    const start = startSerial !== null ? Math.max(0, startSerial - base.daySerial) : 0
     for (let offset = start; offset <= start + 7; offset += 1) {
       const candidateUtcMs =
         Date.UTC(base.year, base.month - 1, base.day + offset, hh, mm, 0, 0) - VIETNAM_OFFSET_MS
       if (candidateUtcMs <= now.getTime()) continue
       const candidateParts = toVietnamParts(new Date(candidateUtcMs))
-      if (rule.ends_on && candidateParts.daySerial > Date.parse(rule.ends_on) / 86400000) break
+      if (endSerial !== null && candidateParts.daySerial > endSerial) break
       const matchesDay =
         rule.repeat_mode === 'daily' || rule.weekdays.includes(candidateParts.isoWeekday)
       if (matchesDay && candidateUtcMs < bestMs) {

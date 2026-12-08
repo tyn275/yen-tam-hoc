@@ -3,12 +3,14 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { PGlite } from '@electric-sql/pglite'
 import { trustedPushEndpoint, encryptWebPushPayload } from '../api/send-reminders.ts'
-import { getVietnamWeekStartMs } from '../src/lib/i18n/format.ts'
+import { formatIsoDate, getVietnamWeekStartMs } from '../src/lib/i18n/format.ts'
 import { computeActiveStreakDays } from '../src/features/progress/streak.ts'
 
 const schema = await readFile(new URL('../schema.sql',import.meta.url),'utf8')
 
 test('Mốc tuần và chuỗi bảy ngày theo giờ Việt Nam', () => {
+  assert.equal(formatIsoDate('2026-12-10', 'vi'), '10/12/2026')
+  assert.equal(formatIsoDate('2026-12-10', 'ja'), '2026年12月10日')
   assert.equal(getVietnamWeekStartMs('2026-12-06T17:00:00Z'),Date.parse('2026-12-06T17:00:00Z'))
   const rows = Array.from({length:7},(_,i) => {
     const time = new Date(Date.UTC(2026,11,1+i,1)).toISOString()
@@ -47,6 +49,9 @@ test('Schema chạy lại được; nhắc hạn theo từng thiết bị, đổ
     await db.exec(schema)
     await db.exec("insert into reminder_rules(channel,repeat_mode,remind_at,weekdays) values('Teams','weekly','10:00','{3,1}')")
     await assert.rejects(db.exec("insert into reminder_rules(channel,repeat_mode,remind_at,weekdays) values('Teams','weekly','10:00','{1,3}')"),{code:'23505'})
+    await db.exec("insert into reminder_rules(channel,channels,repeat_mode,remind_at) values('Teams',array['Teams','Slack'],'daily','21:00')")
+    await assert.rejects(db.exec("insert into reminder_rules(channel,channels,repeat_mode,remind_at) values('Slack',array['Slack','Teams'],'daily','21:00')"),{code:'23505'})
+    await db.exec("insert into reminder_rules(channel,channels,repeat_mode,remind_at) values('Teams',array['Teams','FB'],'daily','21:00')")
     await db.exec("select upsert_push_subscription('https://web.push.apple.com/test','a','b'); insert into tasks(title,due_at) values('Cũ',now()+interval '14 minutes');")
     // Tắt thiết bị khi đăng xuất và bật lại với phiên mới.
     await db.exec("select disable_push_subscription('https://web.push.apple.com/test')")
