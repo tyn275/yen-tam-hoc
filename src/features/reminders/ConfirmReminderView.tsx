@@ -114,6 +114,7 @@ export function ConfirmReminderView({
         <div className="detail-row">
           <span>{dict.confirm.channelField}</span>
           <span className="tag tag-blue">{occurrence.channel}</span>
+          {occurrence.content && <strong>{occurrence.content}</strong>}
         </div>
         <div className="detail-row">
           <span>{dict.confirm.scheduledField}</span>

@@ -82,6 +82,7 @@ export const vi = {
     confirmedPeaceBanner: (nextText: string) =>
       `Bạn đã kiểm tra xong. Lần nhắc tiếp theo: ${nextText}. Bây giờ bạn có thể yên tâm làm việc khác.`,
     channelLabel: 'Kênh cần kiểm tra',
+    contentLabel: 'Nội dung nhắc (tùy chọn)', startDate: 'Từ ngày', endDate: 'Đến ngày (tùy chọn)', hourMinute: 'Giờ · Phút', invalidRange: 'Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.',
     timeLabel: 'Giờ nhắc (giờ Việt Nam)',
     timeSingleLabel: 'Giờ nhắc',
     addTime: '+ Thêm giờ',
@@ -132,7 +133,8 @@ export const vi = {
     important: "Quan trọng", remindBefore: "Nhắc trước hạn",
     reminderToggle: 'Nhắc tôi', reminderDate: 'Ngày và giờ nhắc (giờ Việt Nam)',
     invalidReminder: 'Hãy chọn ngày và giờ nhắc.', afterDue: 'Giờ nhắc phải bằng hoặc trước thời hạn.',
-    pastReminder: 'Hãy chọn giờ nhắc trong tương lai.', permissionPrompt: 'Hãy bật thông báo trước khi lưu',
+    pastDeadline: 'Vui lòng chọn thời hạn trong tương lai.',
+    pastReminder: 'Giờ nhắc đã qua. Hãy chọn giờ khác hoặc tắt Nhắc tôi.', permissionPrompt: 'Hãy bật thông báo trước khi lưu',
     showAllTasks: '← Xem tất cả nhiệm vụ',
     pageTitle: 'Nhiệm vụ',
     addButton: 'Thêm nhiệm vụ',

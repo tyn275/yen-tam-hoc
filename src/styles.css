@@ -940,3 +940,26 @@ dialog::backdrop { background: rgb(18 42 65 / 40%); }
   background: #ffcf49;
   border-color: #aa7900;
 }
+
+.clock-field { flex: 1; min-width: 0; }
+.clock-field > span { font-size: .82rem; }
+.task-field-error {
+  position: relative;
+  justify-self: start;
+  margin-top: 5px;
+  border-radius: 8px;
+  padding: 6px 10px;
+  color: #842332;
+  background: #ffe6ea;
+  font-size: .85rem;
+}
+.task-field-error::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  left: 16px;
+  width: 10px;
+  height: 10px;
+  background: inherit;
+  transform: rotate(45deg);
+}

@@ -163,6 +163,23 @@ grant insert(title,due_at,subject_name,note),
       update(title,due_at,subject_name,note) on public.tasks to authenticated;
 
 -- Tính thời điểm nhắc kế tiếp theo giờ Việt Nam (Asia/Ho_Chi_Minh) với thứ ISO 1..7 (Thứ Hai..Chủ Nhật).
+alter table public.reminder_rules add column if not exists content text check(length(content)<=300),
+  add column if not exists starts_on date, add column if not exists ends_on date;
+alter table public.reminder_rules drop constraint if exists reminder_date_range;
+alter table public.reminder_rules add constraint reminder_date_range check(ends_on is null or starts_on is not null and starts_on<=ends_on);
+grant insert(content,starts_on,ends_on), update(content,starts_on,ends_on) on public.reminder_rules to authenticated;
+alter table public.reminder_occurrences add column if not exists content text;
+
+create or replace function public.validate_task_dates() returns trigger language plpgsql set search_path='' as $$ begin
+  if new.due_at <= now() and (tg_op='INSERT' or new.due_at is distinct from old.due_at) then
+    raise exception 'past_deadline' using errcode='23514';
+  end if;
+  return new;
+end $$;
+drop trigger if exists validate_task_dates on public.tasks;
+create trigger validate_task_dates before insert or update of due_at on public.tasks
+for each row execute function public.validate_task_dates();
+
 create or replace function public.compute_next_occurrence(
   p_repeat_mode text,
   p_weekdays smallint[],
@@ -190,6 +207,14 @@ begin
   return null;
 end $$;
 
+create or replace function public.next_rule_time(mode text, days smallint[], reminder time, cursor_at timestamptz, starts date, ends date)
+returns timestamptz language sql stable set search_path='' as $$
+  select t from public.compute_next_occurrence(mode,days,reminder,
+    greatest(cursor_at,(starts::timestamp at time zone 'Asia/Ho_Chi_Minh')-interval '1 microsecond')) t
+  where ends is null or (t at time zone 'Asia/Ho_Chi_Minh')::date<=ends
+$$;
+revoke all on function public.next_rule_time(text,smallint[],time,timestamptz,date,date) from public,anon,authenticated;
+
 -- Khi tạo, sửa hoặc xóa mềm lịch nhắc: hủy các lượt tương lai chưa xác nhận và sinh ngay lượt nhắc kế tiếp.
 create or replace function public.sync_rule_occurrences() returns trigger
 language plpgsql security definer set search_path = '' as $$
@@ -206,13 +231,13 @@ begin
   end if;
 
   if new.deleted_at is null and new.enabled then
-    v_next := public.compute_next_occurrence(new.repeat_mode,new.weekdays,new.remind_at,now());
+    v_next := public.next_rule_time(new.repeat_mode,new.weekdays,new.remind_at,now(),new.starts_on,new.ends_on);
     if v_next is not null then
-      insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel)
-      values (new.user_id,new.id,v_next,new.channel)
+      insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel,content)
+      values (new.user_id,new.id,v_next,new.channel,new.content)
       on conflict (rule_id,scheduled_at) do update
         set cancelled_at = null,
-            channel = excluded.channel
+            channel = excluded.channel, content=excluded.content
         where public.reminder_occurrences.confirmed_at is null;
     end if;
   end if;
@@ -240,9 +265,10 @@ declare
   v_rows integer;
 begin
   for r in
-    select id, user_id, channel, repeat_mode, weekdays, remind_at
+    select id, user_id, channel, repeat_mode, weekdays, remind_at, starts_on, ends_on, content
     from public.reminder_rules
     where deleted_at is null and enabled
+    for share
   loop
     select greatest(
       now() - interval '1 minute',
@@ -252,12 +278,12 @@ begin
     where rule_id = r.id and cancelled_at is null;
 
     loop
-      v_next := public.compute_next_occurrence(r.repeat_mode,r.weekdays,r.remind_at,v_cursor);
+      v_next := public.next_rule_time(r.repeat_mode,r.weekdays,r.remind_at,v_cursor,r.starts_on,r.ends_on);
       exit when v_next is null or v_next > v_limit;
-      insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel)
-      values (r.user_id,r.id,v_next,r.channel)
+      insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel,content)
+      values (r.user_id,r.id,v_next,r.channel,r.content)
       on conflict (rule_id,scheduled_at) do update
-        set cancelled_at=null, channel=excluded.channel
+        set cancelled_at=null, channel=excluded.channel, content=excluded.content
         where public.reminder_occurrences.cancelled_at is not null
           and public.reminder_occurrences.confirmed_at is null;
       get diagnostics v_rows = row_count;
@@ -278,7 +304,7 @@ declare
 begin
   if uid is null then raise exception 'Cần đăng nhập'; end if;
   for r in
-    select id, channel, repeat_mode, weekdays, remind_at
+    select id, channel, repeat_mode, weekdays, remind_at, starts_on, ends_on, content
     from public.reminder_rules
     where user_id = uid and deleted_at is null and enabled
   loop
@@ -286,12 +312,12 @@ begin
       select 1 from public.reminder_occurrences
       where user_id = uid and rule_id = r.id and cancelled_at is null and scheduled_at > now()
     ) then
-      v_next := public.compute_next_occurrence(r.repeat_mode,r.weekdays,r.remind_at,now());
+      v_next := public.next_rule_time(r.repeat_mode,r.weekdays,r.remind_at,now(),r.starts_on,r.ends_on);
       if v_next is not null then
-        insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel)
-        values (uid,r.id,v_next,r.channel)
+        insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel,content)
+        values (uid,r.id,v_next,r.channel,r.content)
         on conflict (rule_id,scheduled_at) do update
-        set cancelled_at=null, channel=excluded.channel
+        set cancelled_at=null, channel=excluded.channel, content=excluded.content
         where public.reminder_occurrences.cancelled_at is not null
           and public.reminder_occurrences.confirmed_at is null;
       end if;
@@ -473,23 +499,23 @@ begin
   get diagnostics v_badge_rows = row_count;
 
   -- Sinh sẵn lượt nhắc kế tiếp cho lịch tương ứng nếu lịch vẫn đang bật.
-  select id, channel, repeat_mode, weekdays, remind_at
+  select id, channel, repeat_mode, weekdays, remind_at, starts_on, ends_on, content
     into v_rule
     from public.reminder_rules
-    where user_id = uid and id = v_occ.rule_id and deleted_at is null and enabled;
+    where user_id = uid and id = v_occ.rule_id and deleted_at is null and enabled for share;
 
   if found then
-    v_next := public.compute_next_occurrence(
+    v_next := public.next_rule_time(
       v_rule.repeat_mode,
       v_rule.weekdays,
       v_rule.remind_at,
-      greatest(v_occ.scheduled_at, v_now)
+      greatest(v_occ.scheduled_at, v_now), v_rule.starts_on, v_rule.ends_on
     );
     if v_next is not null then
-      insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel)
-      values (uid,v_rule.id,v_next,v_rule.channel)
+      insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel,content)
+      values (uid,v_rule.id,v_next,v_rule.channel,v_rule.content)
       on conflict (rule_id,scheduled_at) do update
-        set cancelled_at=null, channel=excluded.channel
+        set cancelled_at=null, channel=excluded.channel, content=excluded.content
         where public.reminder_occurrences.cancelled_at is not null
           and public.reminder_occurrences.confirmed_at is null;
     end if;
@@ -614,13 +640,15 @@ create or replace function public.sorted_days(days smallint[]) returns smallint[
 language sql immutable set search_path='' as $$ select array(select distinct d from unnest(days) d order by d) $$;
 -- Tắt bản sao, giữ lượt và EXP lịch sử của từng lịch.
 with ranked as (select id,row_number() over(partition by user_id,channel,repeat_mode,remind_at,
-  public.sorted_days(weekdays) order by created_at,id) as n from public.reminder_rules where enabled and deleted_at is null)
+  content,starts_on,ends_on,public.sorted_days(weekdays) order by created_at,id) as n from public.reminder_rules where enabled and deleted_at is null)
 update public.reminder_rules r set enabled=false from ranked where r.id=ranked.id and ranked.n>1;
-create unique index if not exists active_rule_config on public.reminder_rules
-  (user_id,channel,repeat_mode,remind_at,public.sorted_days(weekdays)) where enabled and deleted_at is null;
+drop index if exists public.active_rule_config;
+create unique index active_rule_config on public.reminder_rules
+  (user_id,channel,repeat_mode,remind_at,public.sorted_days(weekdays),coalesce(content,''),coalesce(starts_on,'-infinity'::date),coalesce(ends_on,'infinity'::date)) where enabled and deleted_at is null;
 
-create or replace function public.claim_push_deliveries()
-returns table(id uuid, user_id uuid, channel text, scheduled_at timestamptz,
+drop function if exists public.claim_push_deliveries();
+create function public.claim_push_deliveries()
+returns table(id uuid, user_id uuid, channel text, content text, scheduled_at timestamptz,
   subscription_id uuid, endpoint text, p256dh text, auth_key text, locale text, attempt integer)
 language sql security definer set search_path = '' as $$
   with candidates as (
@@ -644,7 +672,7 @@ language sql security definer set search_path = '' as $$
       (d.status='sending' and d.last_attempt_at < now()-interval '5 minutes'))
     returning d.occurrence_id,d.subscription_id,d.attempt_count
   )
-  select o.id,o.user_id,o.channel,o.scheduled_at,s.id,s.endpoint,s.p256dh,s.auth_key,s.locale,c.attempt_count
+  select o.id,o.user_id,o.channel,o.content,o.scheduled_at,s.id,s.endpoint,s.p256dh,s.auth_key,s.locale,c.attempt_count
   from claimed c join public.reminder_occurrences o on o.id=c.occurrence_id
   join public.push_subscriptions s on s.id=c.subscription_id;
 $$;
@@ -739,6 +767,22 @@ begin
 end $$;
 revoke all on function public.edit_reminder_channels(uuid,text[],text,smallint[],time) from public,anon;
 grant execute on function public.edit_reminder_channels(uuid,text[],text,smallint[],time) to authenticated;
+
+create or replace function public.edit_reminder_schedule(p_id uuid, p_channels text[], p_mode text,
+  p_days smallint[], p_time time,p_content text,p_start date,p_end date) returns setof public.reminder_rules
+language plpgsql security invoker set search_path='' as $$
+declare original public.reminder_rules;
+begin
+  if coalesce(cardinality(p_channels),0)=0 then raise exception 'Thiếu kênh'; end if;
+  update public.reminder_rules set channel=p_channels[1], repeat_mode=p_mode, weekdays=p_days,
+    content=p_content,starts_on=p_start,ends_on=p_end,remind_at=p_time, enabled=true where id=p_id and user_id=auth.uid() and deleted_at is null
+    returning * into strict original;
+  return next original;
+  return query insert into public.reminder_rules(channel,repeat_mode,weekdays,remind_at,content,starts_on,ends_on)
+    select item,p_mode,p_days,p_time,p_content,p_start,p_end from unnest(p_channels[2:]) as item returning *;
+end $$;
+revoke all on function public.edit_reminder_schedule(uuid,text[],text,smallint[],time,text,date,date) from public,anon;
+grant execute on function public.edit_reminder_schedule(uuid,text[],text,smallint[],time,text,date,date) to authenticated;
 
 create table if not exists public.user_channels (
   user_id uuid not null default auth.uid() references auth.users on delete cascade,

@@ -84,6 +84,7 @@ export const ja: Dictionary = {
     confirmedPeaceBanner: (nextText: string) =>
       `確認完了です。次回のリマインドは ${nextText} です。今は安心して他のことに集中できます。`,
     channelLabel: '確認するチャネル',
+    contentLabel: '通知内容（任意）', startDate: '開始日', endDate: '終了日（任意）', hourMinute: '時 · 分', invalidRange: '終了日は開始日以降にしてください。',
     timeLabel: '通知時刻（ベトナム時間）',
     timeSingleLabel: '通知時刻',
     addTime: '+ 時刻を追加',
@@ -134,7 +135,8 @@ export const ja: Dictionary = {
     important: "重要", remindBefore: "期限前に通知",
     reminderToggle: '通知する', reminderDate: '通知日時（ベトナム時間）',
     invalidReminder: '通知日時を選んでください。', afterDue: '通知日時は期限以前に設定してください。',
-    pastReminder: '未来の通知日時を選んでください。', permissionPrompt: '保存する前に通知をオンにしてください',
+    pastDeadline: '未来の期限を選んでください。',
+    pastReminder: '通知時刻が過ぎています。別の時刻を選ぶか、通知をオフにしてください。', permissionPrompt: '保存する前に通知をオンにしてください',
     showAllTasks: '← すべてのタスクを表示',
     pageTitle: 'タスク・締切',
     addButton: 'タスクを追加',

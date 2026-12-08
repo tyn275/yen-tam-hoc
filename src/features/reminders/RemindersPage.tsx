@@ -130,6 +130,7 @@ export function RemindersPage({
                 <div className="row-between" key={occ.id}>
                   <div className="rule-meta">
                     <strong>{occ.channel}</strong>
+                    {occ.content && <p>{occ.content}</p>}
                     <p>{formatDateTimeSmart(occ.scheduled_at, language, dict)}</p>
                   </div>
                   <Button
@@ -164,6 +165,8 @@ export function RemindersPage({
                         <span className="rule-time">{rule.remind_at.slice(0, 5)}</span>
                         <span className="tag tag-blue">{rule.channel}</span>
                       </div>
+                      {rule.content && <p>{rule.content}</p>}
+                      {rule.starts_on && <small>{dict.reminders.startDate} {rule.starts_on}{rule.ends_on && ' → ' + rule.ends_on}</small>}
                       <p style={{ fontSize: '0.84rem' }}>
                         {rule.repeat_mode === 'daily'
                           ? dict.reminders.daily

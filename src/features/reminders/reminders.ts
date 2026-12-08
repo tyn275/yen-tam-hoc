@@ -6,6 +6,9 @@ export type RepeatMode = 'daily' | 'weekly'
 
 export interface ReminderRule {
   id: string
+  content: string | null
+  starts_on: string | null
+  ends_on: string | null
   channel: Channel
   repeat_mode: RepeatMode
   remind_at: string
@@ -17,6 +20,7 @@ export interface ReminderOccurrence {
   id: string
   rule_id: string
   channel: Channel
+  content: string | null
   scheduled_at: string
   confirmed_at: string | null
   cancelled_at: string | null
@@ -29,8 +33,8 @@ export interface ConfirmReminderResult {
   badgeEarned: boolean
 }
 
-const RULE_COLUMNS = 'id,channel,repeat_mode,remind_at,weekdays,enabled'
-const OCCURRENCE_COLUMNS = 'id,rule_id,channel,scheduled_at,confirmed_at,cancelled_at'
+const RULE_COLUMNS = 'id,channel,content,starts_on,ends_on,repeat_mode,remind_at,weekdays,enabled'
+const OCCURRENCE_COLUMNS = 'id,rule_id,channel,content,scheduled_at,confirmed_at,cancelled_at'
 const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000
 
 export async function refreshMyOccurrences() {
@@ -57,10 +61,11 @@ export async function createReminderRules(
   mode: RepeatMode,
   weekdays: number[],
   times: string[],
+  details: Pick<ReminderRule, "content" | "starts_on" | "ends_on">,
 ) {
   // Gửi các mốc giờ trong cùng một lệnh insert để lưu nguyên vẹn nhóm lịch.
   const rows = channels.flatMap(channel => times.map(time => ({
-    channel,
+    ...details, channel,
     repeat_mode: mode,
     weekdays: mode === 'weekly' ? [...weekdays].sort((a, b) => a - b) : [],
     remind_at: time,
@@ -72,8 +77,9 @@ export async function createReminderRules(
 }
 
 export async function updateReminderRules(ruleId: string, channels: string[], mode: RepeatMode,
-  weekdays: number[], remindAt: string) {
-  const { data, error } = await supabase.rpc('edit_reminder_channels', {
+  weekdays: number[], remindAt: string, details: Pick<ReminderRule, "content" | "starts_on" | "ends_on">) {
+  const { data, error } = await supabase.rpc('edit_reminder_schedule', {
+    p_content: details.content, p_start: details.starts_on, p_end: details.ends_on,
     p_id: ruleId, p_channels: channels, p_mode: mode,
     p_days: mode === 'weekly' ? [...weekdays].sort((a,b) => a-b) : [], p_time: remindAt,
   })
@@ -171,11 +177,13 @@ export function computeClientNextReminder(
 
   for (const rule of activeRules) {
     const [hh, mm] = rule.remind_at.slice(0, 5).split(':').map(Number)
-    for (let offset = 0; offset <= 7; offset += 1) {
+    const start = rule.starts_on ? Math.max(0, Date.parse(rule.starts_on) / 86400000 - base.daySerial) : 0
+    for (let offset = start; offset <= start + 7; offset += 1) {
       const candidateUtcMs =
         Date.UTC(base.year, base.month - 1, base.day + offset, hh, mm, 0, 0) - VIETNAM_OFFSET_MS
       if (candidateUtcMs <= now.getTime()) continue
       const candidateParts = toVietnamParts(new Date(candidateUtcMs))
+      if (rule.ends_on && candidateParts.daySerial > Date.parse(rule.ends_on) / 86400000) break
       const matchesDay =
         rule.repeat_mode === 'daily' || rule.weekdays.includes(candidateParts.isoWeekday)
       if (matchesDay && candidateUtcMs < bestMs) {

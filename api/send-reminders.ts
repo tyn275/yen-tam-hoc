@@ -17,6 +17,7 @@ export interface VercelResponseLike {
 
 interface ClaimedDelivery {
   id: string
+  content?: string | null
   channel?: string
   title?: string
   scheduled_at: string
@@ -222,7 +223,7 @@ function buildLocalizedNotification(occ: ClaimedDelivery, locale: 'vi' | 'ja') {
   if (locale === 'ja') {
     return JSON.stringify({
       title: `安心して学ぶ・${occ.channel}の確認時間です`,
-      body: `⏰ ${hm} のリマインド — タップして確認完了を記録（+10 EXP）`,
+      body: occ.content || `⏰ ${hm} のリマインド — タップして確認完了を記録（+10 EXP）`,
       occurrenceId: occ.id,
       channel: occ.channel,
       scheduledAt: occ.scheduled_at,
@@ -231,7 +232,7 @@ function buildLocalizedNotification(occ: ClaimedDelivery, locale: 'vi' | 'ja') {
   }
   return JSON.stringify({
     title: `Yên Tâm Học · Đến giờ kiểm tra ${occ.channel}`,
-    body: `⏰ Khung giờ ${hm} — Chạm để mở và xác nhận đã kiểm tra (+10 EXP).`,
+    body: occ.content || `⏰ Khung giờ ${hm} — Chạm để mở và xác nhận đã kiểm tra (+10 EXP).`,
     occurrenceId: occ.id,
     channel: occ.channel,
     scheduledAt: occ.scheduled_at,

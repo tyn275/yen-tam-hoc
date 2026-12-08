@@ -71,13 +71,17 @@ export function TaskForm({
   const automaticReminder = draft.automaticReminder ?? (!savedReminder || savedReminder === defaultReminder(savedDeadline))
   const reminderLocal = automaticReminder ? defaultReminder(dueLocal) : draft.reminderLocal
   const [busy, setBusy] = useState(false)
+  type FieldError = { field: string; key: 'validationTitle' | 'validationDue' | 'pastDeadline' | 'invalidReminder' | 'afterDue' | 'pastReminder' }
+  const [fieldError, setFieldError] = useState<FieldError | null>(null)
+  function validationHint(field: string) {
+    return fieldError?.field === field && <span id="task-field-error" className="task-field-error" role="alert">{dict.tasks[fieldError.key]}</span>
+  }
+  function fieldProps(field: string) {
+    return { name: field, 'aria-invalid': fieldError?.field === field,
+      'aria-describedby': fieldError?.field === field ? 'task-field-error' : undefined }
+  }
   const [saveFailed, setSaveFailed] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
-  const pendingSaveRef = useRef<{
-    trimmedTitle: string
-    dueAtIso: string | null
-    notifyAt: string | null
-  } | null>(null)
   const [status, setStatus] = useState<PushUiStatus | 'error'>('disabled')
   useEffect(() => {
     try { sessionStorage.setItem(key, JSON.stringify(draft)) } catch { /* Giữ bản nháp trong form. */ }
@@ -86,6 +90,9 @@ export function TaskForm({
     clearTaskDraft(userId, initialTask?.id)
   }
   function change(patch: Partial<Draft>) {
+    if ((fieldError?.field === 'title' && 'title' in patch) ||
+      (fieldError?.field === 'deadline' && 'dueLocal' in patch) ||
+      (fieldError?.field === 'reminder' && ('remind' in patch || 'reminderLocal' in patch || 'dueLocal' in patch))) setFieldError(null)
     setDraft(previous => ({ ...previous, ...patch }))
     setSaveFailed(false)
   }
@@ -113,18 +120,7 @@ export function TaskForm({
     try {
       const next = await enableDevicePush(language)
       setStatus(next)
-      if (next === 'enabled') {
-        const pending = pendingSaveRef.current
-        pendingSaveRef.current = null
-        dialog.current?.close()
-        if (pending) {
-          try {
-            await saveValidatedTask(pending.trimmedTitle, pending.dueAtIso, pending.notifyAt)
-          } catch {
-            setSaveFailed(true)
-          }
-        }
-      }
+      if (next === 'enabled') dialog.current?.close()
     } catch { setStatus('error') }
     finally { setBusy(false) }
   }
@@ -132,45 +128,44 @@ export function TaskForm({
     event.preventDefault()
     if (busy) return
 
-    function pointToField(name: string, message: string) {
+    function pointToField(name: string, key: FieldError["key"]) {
       const input = form.elements.namedItem(name)
       if (!(input instanceof HTMLInputElement)) return
       input.focus()
-      input.setCustomValidity(message)
-      input.reportValidity()
-      input.setCustomValidity('')
+      setFieldError({ field: name, key })
+      input.scrollIntoView({ block: 'center' })
     }
     const form = event.currentTarget as HTMLFormElement
     const trimmedTitle = title.trim()
     if (!trimmedTitle) {
-      pointToField('title', dict.tasks.validationTitle)
+      pointToField('title', 'validationTitle')
       return
     }
 
     const dueAtIso = fromVietnamDateTimeLocalValue(dueLocal)
     if (dueLocal && !dueAtIso) {
-      pointToField('deadline', dict.tasks.validationDue)
+      pointToField('deadline', 'validationDue')
       return
     }
 
+    if (dueAtIso && Date.parse(dueAtIso) <= Date.now() &&
+      dueLocal !== (initialTask?.due_at && toVietnamDateTimeLocalValue(initialTask.due_at))) return pointToField('deadline', 'pastDeadline')
     const notifyAt = remind ? fromVietnamDateTimeLocalValue(reminderLocal) : null
-    if (remind && !notifyAt) return pointToField('reminder', dict.tasks.invalidReminder)
-    if (notifyAt && dueAtIso && notifyAt > dueAtIso) return pointToField('reminder', dict.tasks.afterDue)
+    if (remind && !notifyAt) return pointToField('reminder', 'invalidReminder')
+    if (notifyAt && dueAtIso && notifyAt > dueAtIso) return pointToField('reminder', 'afterDue')
     if (notifyAt && Date.parse(notifyAt) <= Date.now() &&
-      reminderLocal !== (initialTask?.notify_at && toVietnamDateTimeLocalValue(initialTask.notify_at))) return pointToField('reminder', dict.tasks.pastReminder)
+      reminderLocal !== (initialTask?.notify_at && toVietnamDateTimeLocalValue(initialTask.notify_at))) return pointToField('reminder', 'pastReminder')
     setBusy(true)
     setSaveFailed(false)
     try {
       if (remind) {
         const current = await inspectDevicePushStatus()
         if (current !== 'enabled') {
-          pendingSaveRef.current = { trimmedTitle, dueAtIso, notifyAt }
           setStatus(current)
           dialog.current?.showModal()
           return
         }
       }
-      pendingSaveRef.current = null
       await saveValidatedTask(trimmedTitle, dueAtIso, notifyAt)
     } catch {
       setSaveFailed(true)
@@ -187,7 +182,7 @@ export function TaskForm({
         <label className="field-label">
           <span>{dict.tasks.titleField} <span className="task-required" aria-hidden="true">*</span></span>
           <input
-            name="title"
+            {...fieldProps("title")}
             required
             maxLength={180}
             value={title}
@@ -196,18 +191,20 @@ export function TaskForm({
               change({ title: event.target.value })
             }}
           />
+          {validationHint("title")}
         </label>
 
         <label className="field-label">
           {dict.tasks.dueField}
           <input
             type="datetime-local"
-            name="deadline"
+            {...fieldProps("deadline")}
             value={dueLocal}
             onChange={event => {
               change({ dueLocal: event.target.value })
             }}
           />
+          {validationHint("deadline")}
         </label>
 
         <Button variant="chip" className="task-important" active={important} onClick={() => change({ important: !important })}>{important ? '★' : '☆'} {dict.tasks.important}</Button>
@@ -232,8 +229,9 @@ export function TaskForm({
         </label>
         <label className="reminder-toggle"><input type="checkbox" checked={remind} onChange={() => change({ remind: !remind })} /> {dict.tasks.reminderToggle}</label>
         {remind && <label className="field-label">{dict.tasks.reminderDate}
-          <input name="reminder" type="datetime-local" value={reminderLocal} max={dueLocal || undefined}
+          <input {...fieldProps("reminder")} type="datetime-local" value={reminderLocal} max={dueLocal || undefined}
             onChange={event => change({ reminderLocal: event.target.value, automaticReminder: !event.target.value })} />
+          {validationHint("reminder")}
         </label>}
       </Card>
 
@@ -249,9 +247,6 @@ export function TaskForm({
         ref={dialog}
         className="account-profile"
         aria-labelledby="task-push-title"
-        onClose={() => {
-          pendingSaveRef.current = null
-        }}
       >
         <div className="stack">
           <h2 id="task-push-title">{dict.tasks.permissionPrompt}</h2>

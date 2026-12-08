@@ -3,7 +3,7 @@ import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { InlineAlert } from '../../components/InlineAlert'
 import { useI18n } from '../../lib/i18n'
-import { formatWeekdayShort } from '../../lib/i18n/format'
+import { toVietnamDateTimeLocalValue, formatWeekdayShort } from '../../lib/i18n/format'
 import {
   listReminderRules, listSavedChannels, rememberChannel,
   createReminderRules,
@@ -56,13 +56,16 @@ export function ReminderForm({
     } catch { setAddError(true) }
     finally { setAdding(false) }
   }
+  const [content, setContent] = useState(initialRule?.content ?? '')
+  const [starts, setStarts] = useState(initialRule ? initialRule.starts_on ?? '' : toVietnamDateTimeLocalValue(new Date()).slice(0,10))
+  const [ends, setEnds] = useState(initialRule?.ends_on ?? '')
   const [mode, setMode] = useState<RepeatMode>(initialRule?.repeat_mode ?? 'daily')
   const [weekdays, setWeekdays] = useState<number[]>(initialRule?.weekdays ?? [])
   const [times, setTimes] = useState<string[]>(
     initialRule ? [initialRule.remind_at.slice(0, 5)] : ['20:00'],
   )
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<'channelLoadError' | 'pickChannel' | 'validationPickTime' | 'validationUniqueTimes' | 'validationPickDay' | 'duplicateRule' | 'saveFailed' | ''>('')
+  const [error, setError] = useState<'invalidRange' | 'channelLoadError' | 'pickChannel' | 'validationPickTime' | 'validationUniqueTimes' | 'validationPickDay' | 'duplicateRule' | 'saveFailed' | ''>('')
 
   function toggleWeekday(day: number) {
     setError('')
@@ -75,6 +78,8 @@ export function ReminderForm({
     event.preventDefault()
     if (busy) return
 
+    if (ends && (!starts || ends < starts)) return setError('invalidRange')
+    const details = { content: content.trim() || null, starts_on: starts || null, ends_on: ends || null }
     const selected = channels
     if (!selected.length) {
       setError('pickChannel')
@@ -100,6 +105,7 @@ export function ReminderForm({
       const existing = await listReminderRules(userId)
       const selectedDays = [...weekdays].sort((a, b) => a - b).join(',')
       if (existing.some(rule => rule.id !== initialRule?.id && rule.enabled && selected.includes(rule.channel)
+        && rule.content === details.content && rule.starts_on === details.starts_on && rule.ends_on === details.ends_on
         && rule.repeat_mode === mode && cleanedTimes.includes(rule.remind_at.slice(0,5))
         && (mode === 'daily' || [...rule.weekdays].sort((a, b) => a - b).join(',') === selectedDays))) {
         setError('duplicateRule')
@@ -111,11 +117,11 @@ export function ReminderForm({
           selected,
           mode,
           weekdays,
-          cleanedTimes[0],
+          cleanedTimes[0], details,
         )
         onSaved(updated)
       } else {
-        const created = await createReminderRules(selected, mode, weekdays, cleanedTimes)
+        const created = await createReminderRules(selected, mode, weekdays, cleanedTimes, details)
         onSaved(created)
       }
     } catch (err) {
@@ -153,11 +159,15 @@ export function ReminderForm({
           </div>
         </fieldset>
 
+        <label className="field-label">{dict.reminders.contentLabel}
+          <input maxLength={300} value={content} onChange={e => setContent(e.target.value)} />
+        </label>
         <fieldset className="field-group">
           <legend className="field-legend">{dict.reminders.timeLabel}</legend>
           <div className="stack-sm">
             {times.map((time, index) => (
               <div className="time-row" key={index}>
+                <label className="field-label clock-field"><span>{dict.reminders.hourMinute} ◷</span>
                 <input
                   required
                   type="time"
@@ -170,6 +180,7 @@ export function ReminderForm({
                     )
                   }}
                 />
+                </label>
                 {!isEditing && index > 0 && (
                   <button
                     type="button"
@@ -242,6 +253,12 @@ export function ReminderForm({
             </div>
           </fieldset>
         )}
+        <label className="field-label">{dict.reminders.startDate}
+          <input type="date" required={!initialRule || Boolean(ends)} value={starts} onChange={e => setStarts(e.target.value)} />
+        </label>
+        <label className="field-label">{dict.reminders.endDate}
+          <input type="date" value={ends} onChange={e => setEnds(e.target.value)} />
+        </label>
       </Card>
 
       {error && <InlineAlert tone="error">{dict.reminders[error]}</InlineAlert>}
