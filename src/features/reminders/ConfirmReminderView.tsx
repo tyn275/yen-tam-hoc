@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { InlineAlert } from '../../components/InlineAlert'
@@ -30,6 +30,14 @@ export function ConfirmReminderView({
   const [confirmBusy, setConfirmBusy] = useState(false)
   const [confirmError, setConfirmError] = useState('')
   const [result, setResult] = useState<ConfirmReminderResult | null>(null)
+  const messagesRef = useRef({
+    notFound: dict.confirm.notFound,
+    unknown: dict.auth.notices.unknown,
+  })
+  messagesRef.current = {
+    notFound: dict.confirm.notFound,
+    unknown: dict.auth.notices.unknown,
+  }
 
   const loadOccurrence = useCallback(async () => {
     setLoading(true)
@@ -37,17 +45,17 @@ export function ConfirmReminderView({
     try {
       const found = await getOccurrenceById(userId, occurrenceId)
       if (!found || found.cancelled_at) {
-        setLoadError(dict.confirm.notFound)
+        setLoadError(messagesRef.current.notFound)
         setOccurrence(null)
       } else {
         setOccurrence(found)
       }
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : dict.auth.notices.unknown)
+      setLoadError(err instanceof Error ? err.message : messagesRef.current.unknown)
     } finally {
       setLoading(false)
     }
-  }, [userId, occurrenceId, dict])
+  }, [userId, occurrenceId])
 
   useEffect(() => {
     void loadOccurrence()

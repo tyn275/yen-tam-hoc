@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
@@ -13,6 +13,9 @@ import {
   type TaskFilter,
   type TaskItem,
 } from './tasks'
+
+// Giữ danh sách nhiệm vụ gần nhất trong bộ nhớ theo userId để chuyển tab không bị nháy trạng thái tải.
+let lastTasks: { userId: string; items: TaskItem[] } | null = null
 
 export function TasksPage({
   userId,
@@ -29,26 +32,35 @@ export function TasksPage({
 }) {
   const { dict, language } = useI18n()
   const { showToast } = useToast()
-  const [tasks, setTasks] = useState<TaskItem[]>([])
+  const cached = !selectedId && lastTasks?.userId === userId ? lastTasks.items : null
+  const [tasks, setTasks] = useState<TaskItem[]>(() => cached ?? [])
   const [filter, setFilter] = useState<TaskFilter>('all')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => !cached)
   const [error, setError] = useState('')
   const [togglingId, setTogglingId] = useState<string | null>(null)
   const [deletingTask, setDeletingTask] = useState<TaskItem | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
+  const unknownErrorRef = useRef(dict.auth.notices.unknown)
+  unknownErrorRef.current = dict.auth.notices.unknown
 
   const loadTasks = useCallback(async () => {
-    setLoading(true)
+    const hasCache = !selectedId && lastTasks?.userId === userId
+    if (!hasCache) setLoading(true)
     setError('')
     try {
-      const items = await listTasks(userId,selectedId)
+      const items = await listTasks(userId, selectedId)
+      if (!selectedId) {
+        lastTasks = { userId, items }
+      }
       setTasks(items)
     } catch (err) {
-      setError(err instanceof Error ? err.message : dict.auth.notices.unknown)
+      if (!hasCache) {
+        setError(err instanceof Error ? err.message : unknownErrorRef.current)
+      }
     } finally {
       setLoading(false)
     }
-  }, [userId, dict, selectedId])
+  }, [userId, selectedId])
 
   useEffect(() => {
     void loadTasks()
@@ -69,11 +81,15 @@ export function TasksPage({
     setTogglingId(task.id)
     try {
       const result = await setTaskCompleted(task.id, nextCompleted)
-      setTasks(current =>
-        current.map(item =>
+      setTasks(current => {
+        const next = current.map(item =>
           item.id === task.id ? { ...item, completed_at: result.completedAt } : item,
-        ),
-      )
+        )
+        if (!selectedId && lastTasks?.userId === userId) {
+          lastTasks = { userId, items: next }
+        }
+        return next
+      })
       if (result.badgeEarned) {
         showToast(dict.tasks.badgeEarnedToast)
       } else if (result.changed) {
@@ -91,7 +107,13 @@ export function TasksPage({
     setDeleteBusy(true)
     try {
       await deleteTask(deletingTask.id)
-      setTasks(current => current.filter(item => item.id !== deletingTask.id))
+      setTasks(current => {
+        const next = current.filter(item => item.id !== deletingTask.id)
+        if (!selectedId && lastTasks?.userId === userId) {
+          lastTasks = { userId, items: next }
+        }
+        return next
+      })
       setDeletingTask(null)
       showToast(dict.tasks.deleteSuccess)
     } catch (err) {

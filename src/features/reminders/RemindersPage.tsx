@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
@@ -22,6 +22,14 @@ import {
   type ReminderRule,
 } from './reminders'
 
+// Giữ bản chụp gần nhất trong bộ nhớ theo userId để chuyển tab hiển thị ngay không phải chờ màn hình tải.
+let lastReminders: {
+  userId: string
+  rules: ReminderRule[]
+  dueOccurrences: ReminderOccurrence[]
+  upcomingOccurrences: ReminderOccurrence[]
+} | null = null
+
 export function RemindersPage({
   userId,
   showPeaceBanner,
@@ -37,32 +45,53 @@ export function RemindersPage({
 }) {
   const { dict, language } = useI18n()
   const { showToast } = useToast()
-  const [rules, setRules] = useState<ReminderRule[]>([])
-  const [dueOccurrences, setDueOccurrences] = useState<ReminderOccurrence[]>([])
-  const [upcomingOccurrences, setUpcomingOccurrences] = useState<ReminderOccurrence[]>([])
-  const [loading, setLoading] = useState(true)
+  const cached = lastReminders?.userId === userId ? lastReminders : null
+  const [rules, setRules] = useState<ReminderRule[]>(() => cached?.rules ?? [])
+  const [dueOccurrences, setDueOccurrences] = useState<ReminderOccurrence[]>(
+    () => cached?.dueOccurrences ?? [],
+  )
+  const [upcomingOccurrences, setUpcomingOccurrences] = useState<ReminderOccurrence[]>(
+    () => cached?.upcomingOccurrences ?? [],
+  )
+  const [loading, setLoading] = useState(() => !cached)
   const [error, setError] = useState('')
   const [deletingRule, setDeletingRule] = useState<ReminderRule | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
+  const unknownErrorRef = useRef(dict.auth.notices.unknown)
+  unknownErrorRef.current = dict.auth.notices.unknown
 
   const loadData = useCallback(async () => {
-    setLoading(true)
+    const hasCache = lastReminders?.userId === userId
+    if (!hasCache) setLoading(true)
     setError('')
     try {
-      await refreshMyOccurrences()
-      const [loadedRules, occ] = await Promise.all([
+      const [loadedRules, initialOcc] = await Promise.all([
         listReminderRules(userId),
         listRelevantOccurrences(userId),
+        refreshMyOccurrences().catch(() => undefined),
       ])
+      let occ = initialOcc
+      // Nếu vừa chưa có lượt sắp tới cho lịch đang bật, đọc lại nhanh một lần sau khi refreshMyOccurrences hoàn tất.
+      if (occ.upcomingOccurrences.length === 0 && loadedRules.some(rule => rule.enabled)) {
+        occ = await listRelevantOccurrences(userId)
+      }
+      lastReminders = {
+        userId,
+        rules: loadedRules,
+        dueOccurrences: occ.dueOccurrences,
+        upcomingOccurrences: occ.upcomingOccurrences,
+      }
       setRules(loadedRules)
       setDueOccurrences(occ.dueOccurrences)
       setUpcomingOccurrences(occ.upcomingOccurrences)
     } catch (err) {
-      setError(err instanceof Error ? err.message : dict.auth.notices.unknown)
+      if (!hasCache) {
+        setError(err instanceof Error ? err.message : unknownErrorRef.current)
+      }
     } finally {
       setLoading(false)
     }
-  }, [userId, dict])
+  }, [userId])
 
   useEffect(() => {
     void loadData()

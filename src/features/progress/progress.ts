@@ -45,7 +45,10 @@ export async function fetchProgressSnapshot(userId: string): Promise<ProgressSna
   const currentWeekStartMs = getVietnamWeekStartMs(now)
   const oldestWeekStartMs = currentWeekStartMs - 3 * WEEK_MS
   const oldestIso = new Date(oldestWeekStartMs).toISOString()
-  const tomorrow = new Date((toVietnamParts(now).daySerial + 1) * 86400000 - 7 * 3600000).toISOString()
+  const todaySerial = toVietnamParts(now).daySerial
+  const tomorrow = new Date((todaySerial + 1) * 86400000 - 7 * 3600000).toISOString()
+  // Chỉ cần cửa sổ 14 ngày gần nhất để tính chuỗi 7 ngày liên tiếp đang hoạt động mà không tải toàn bộ lịch sử.
+  const streakWindowStart = new Date((todaySerial - 14) * 86400000 - 7 * 3600000).toISOString()
 
   const [xpRes, badgesRes, tasksRes, occRes] = await Promise.all([
     supabase
@@ -59,12 +62,14 @@ export async function fetchProgressSnapshot(userId: string): Promise<ProgressSna
       .select('due_at,completed_at')
       .eq('user_id', userId)
       .is('deleted_at', null)
-      .not('completed_at', 'is', null),
+      .not('completed_at', 'is', null)
+      .not('due_at', 'is', null),
     supabase
       .from('reminder_occurrences')
       .select('scheduled_at,confirmed_at')
       .eq('user_id', userId)
       .is('cancelled_at', null)
+      .gte('scheduled_at', streakWindowStart)
       .lt('scheduled_at', tomorrow),
   ])
 

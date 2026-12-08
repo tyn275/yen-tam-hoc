@@ -140,23 +140,37 @@ function AuthenticatedWorkspace({ user }: { user: User }) {
     return () => window.removeEventListener('popstate', handlePopState)
   }, [route, userId])
 
-  useEffect(() => {
-    let active = true
-    async function refresh() {
-      try {
-        const now = Date.now()
-        const { count, error } = await supabase.from('reminder_occurrences')
-          .select('id',{ count:'exact', head:true }).eq('user_id',userId)
-          .is('cancelled_at',null).is('confirmed_at',null)
-          .lte('scheduled_at',new Date(now).toISOString()).gte('scheduled_at',new Date(now-48*3600000).toISOString())
-        if (active && !error) setDueCount(count ?? 0)
-      } catch { /* Giữ số hiện tại khi mạng tạm thời gián đoạn. */ }
+  const refreshDueCount = useCallback(async () => {
+    try {
+      const now = Date.now()
+      const { count, error } = await supabase
+        .from('reminder_occurrences')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', userId)
+        .is('cancelled_at', null)
+        .is('confirmed_at', null)
+        .lte('scheduled_at', new Date(now).toISOString())
+        .gte('scheduled_at', new Date(now - 48 * 3600000).toISOString())
+      if (!error) setDueCount(count ?? 0)
+    } catch {
+      /* Giữ số hiện tại khi mạng tạm thời gián đoạn. */
     }
-    void refresh()
-    const timer = window.setInterval(refresh, 60000)
-    window.addEventListener('focus',refresh)
-    return () => { active = false; clearInterval(timer); window.removeEventListener('focus',refresh) }
-  }, [userId, route])
+  }, [userId])
+
+  useEffect(() => {
+    void refreshDueCount()
+    const timer = window.setInterval(() => {
+      void refreshDueCount()
+    }, 60000)
+    const onFocus = () => {
+      void refreshDueCount()
+    }
+    window.addEventListener('focus', onFocus)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [refreshDueCount])
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return
@@ -237,6 +251,7 @@ function AuthenticatedWorkspace({ user }: { user: User }) {
           onCancel={handleBackFromSubScreen}
           onSaved={() => {
             showToast(dict.reminders.saveSuccess)
+            void refreshDueCount()
             handleBackFromSubScreen()
           }}
         />
@@ -249,6 +264,7 @@ function AuthenticatedWorkspace({ user }: { user: User }) {
           onDone={justConfirmed => {
             if (justConfirmed) {
               setShowPeaceBanner(true)
+              void refreshDueCount()
             }
             handleBackFromSubScreen()
           }}
