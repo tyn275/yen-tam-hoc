@@ -899,3 +899,19 @@ dialog::backdrop { background: rgb(18 42 65 / 40%); }
 
 .btn-chip.add-channel-chip { background:#eef0f3; border-color:#dce1e7; color:#435267; }
 .field-group .btn-chip { max-width:100%; overflow-wrap:anywhere; }
+
+.task-required {
+  color: #b32839;
+}
+
+.btn-chip.task-important {
+  color: #694800;
+  background: #fff9e6;
+  border-color: #d8b857;
+}
+
+.btn-chip.task-important.is-active {
+  color: #493100;
+  background: #ffcf49;
+  border-color: #aa7900;
+}
