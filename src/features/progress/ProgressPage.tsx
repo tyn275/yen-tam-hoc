@@ -33,15 +33,15 @@ function BadgeRow({
         {badge.earned ? icon : '🔒'}
       </div>
       <div className="badge-body">
-        <div className="row-between">
-          <strong>{title}</strong>
+        <strong className="badge-title">{title}</strong>
+        <p style={{ fontSize: '0.82rem' }}>{condition}</p>
+        <ProgressBar value={badge.current} max={badge.target} compact label={title} />
+        <div className="badge-footer">
+          <small>{unitText}</small>
           <span className={`tag ${badge.earned ? 'tag-green' : 'tag-neutral'}`}>
             {badge.earned ? `✔ ${earnedLabel}` : lockedLabel}
           </span>
         </div>
-        <p style={{ fontSize: '0.82rem' }}>{condition}</p>
-        <ProgressBar value={badge.current} max={badge.target} compact label={title} />
-        <p style={{ fontSize: '0.78rem' }}>{unitText}</p>
       </div>
     </div>
   )

@@ -747,8 +747,8 @@ select:focus-visible {
 }
 
 .badge-icon {
-  width: 50px;
-  height: 50px;
+  width: 36px;
+  height: 36px;
   border-radius: 16px;
   background: var(--blue-soft);
   display: flex;
@@ -757,6 +757,10 @@ select:focus-visible {
   font-size: 1.55rem;
   flex: none;
 }
+
+.badge-title { font-size: 0.95rem; line-height: 1.35; }
+.badge-footer { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.badge-footer .tag { flex: none; white-space: nowrap; }
 
 .badge-icon.is-earned {
   background: var(--green-soft);
