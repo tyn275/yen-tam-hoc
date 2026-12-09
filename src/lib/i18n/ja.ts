@@ -101,6 +101,7 @@ export const ja: Dictionary = {
     daily: "毎日",
     weekly: "毎週（曜日指定）",
     weekdaysLabel: "曜日を選択",
+    reminderPushPrompt: '予定を保存する前に、この端末の通知をオンにしてください。',
     saveRule: "予定を保存",
     deleteDialogTitle: "リマインドを削除しますか？",
     deleteDialogBody: (summary: string) =>
@@ -127,7 +128,12 @@ export const ja: Dictionary = {
     editPaste: "貼り付けた内容を編集",
     lessonTime: "授業",
     notifyTime: "通知",
-    weeklyNote: "今日から毎週、休講の週も通知します。",
+    currentWeek: "現在の授業週",
+    weekLabel: "授業週",
+    lastReminder: "最終通知",
+    classEnded: "授業終了",
+    endedSchedules: "終了した予定",
+    weeklyNote: "通常の授業週から予定を作成します。休講・補講は別途確認してください。",
     createSelected: (count: number) => `${count}件の予定を作成`,
     timetableMode: "時間割から",
     timetableHint:

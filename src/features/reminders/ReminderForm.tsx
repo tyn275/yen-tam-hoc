@@ -4,7 +4,7 @@ import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { InlineAlert } from '../../components/InlineAlert'
 import { useI18n } from '../../lib/i18n'
-import { toVietnamDateTimeLocalValue, formatWeekdayShort } from '../../lib/i18n/format'
+import { toVietnamDateTimeLocalValue, formatIsoDate, formatWeekdayShort } from '../../lib/i18n/format'
 import {
   listReminderRules, listSavedChannels, rememberChannel,
   createReminderRules,
@@ -13,25 +13,42 @@ import {
   type ReminderRule,
   type RepeatMode,
 } from './reminders'
-import { parseQldtTimetable, type ParsedTimetableRule } from './timetableParser'
+import { parseQldtTimetable, timetableCalendar, weekMonday, shiftDate, formatStudyWeeks, type ParsedTimetableRule } from './timetableParser'
+
+import { enableDevicePush, inspectDevicePushStatus, isIosWithoutStandalone, type PushUiStatus } from './pushNotifications'
+
+interface ReminderDraft {
+  userId: string
+  channels: string[]
+  content: string
+  starts: string
+  ends: string
+  mode: RepeatMode | 'timetable'
+  weekdays: number[]
+  times: string[]
+  pasteCollapsed: boolean
+  currentWeek: string
+  timetableText: string
+  deselected: string[]
+}
 
 const ISO_WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as const
 
 function timetableKey(rule: ParsedTimetableRule) {
-  return `${rule.content}__${rule.remindAt}__${rule.weekdays.join(',')}`
+  return `${rule.weeks}__${rule.content}__${rule.remindAt}__${rule.weekdays.join(',')}`
 }
 
 function matchesExistingTimetableRule(
   existing: ReminderRule,
   parsed: ParsedTimetableRule,
-  today: string,
+  studyWeeks: string[],
 ) {
   if (!existing.enabled || existing.repeat_mode !== 'weekly') return false
   const existingChannels = existing.channels ?? [existing.channel]
   if (existingChannels.length !== 1 || existingChannels[0] !== 'Teams') return false
   if (existing.remind_at.slice(0, 5) !== parsed.remindAt) return false
   if ((existing.content ?? '') !== parsed.content) return false
-  if ((existing.starts_on ?? '') > today || existing.ends_on !== null) return false
+  if (!existing.study_weeks || existing.study_weeks.join() !== studyWeeks.join()) return false
   const existingDays = [...existing.weekdays].sort((a, b) => a - b).join(',')
   const parsedDays = [...parsed.weekdays].sort((a, b) => a - b).join(',')
   return existingDays === parsedDays
@@ -48,9 +65,16 @@ export function ReminderForm({
   onSaved: (savedRules: ReminderRule[]) => void
   onCancel: () => void
 }) {
-  const { dict } = useI18n()
+  const { dict, language } = useI18n()
+  const [restored] = useState<ReminderDraft | undefined>(() => {
+    const saved = window.history.state?.reminderDraft
+    return !initialRule && saved?.userId === userId ? saved : undefined
+  })
+  const pushDialog = useRef<HTMLDialogElement>(null)
+  const [pushStatus, setPushStatus] = useState<PushUiStatus | 'error'>('disabled')
+  const [keepDraft, setKeepDraft] = useState(Boolean(restored))
   const isEditing = Boolean(initialRule)
-  const [channels, setChannels] = useState<string[]>(initialRule?.channels ?? [initialRule?.channel ?? 'Teams'])
+  const [channels, setChannels] = useState<string[]>(restored?.channels ?? initialRule?.channels ?? [initialRule?.channel ?? 'Teams'])
   const [draft, setDraft] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
   const [saved,setSaved] = useState<string[]>([])
@@ -79,11 +103,11 @@ export function ReminderForm({
     } catch { setAddError(true) }
     finally { setAdding(false) }
   }
-  const [content, setContent] = useState(initialRule?.content ?? '')
+  const [content, setContent] = useState(restored?.content ?? initialRule?.content ?? '')
   const vietnamToday = () => toVietnamDateTimeLocalValue(new Date()).slice(0,10)
   const [today, setToday] = useState(vietnamToday)
-  const [starts, setStarts] = useState(initialRule ? initialRule.starts_on ?? '' : today)
-  const [ends, setEnds] = useState(initialRule?.ends_on ?? '')
+  const [starts, setStarts] = useState(restored?.starts ?? (initialRule ? initialRule.starts_on ?? '' : today))
+  const [ends, setEnds] = useState(restored?.ends ?? initialRule?.ends_on ?? '')
   function selectDate(field: 'start' | 'end', value: string) {
     const current = vietnamToday()
     setToday(current)
@@ -112,14 +136,18 @@ export function ReminderForm({
       setError('')
     }
   }
-  const [mode, setMode] = useState<RepeatMode | 'timetable'>(initialRule?.repeat_mode ?? 'daily')
-  const [weekdays, setWeekdays] = useState<number[]>(initialRule?.weekdays ?? [])
+  const [mode, setMode] = useState<RepeatMode | 'timetable'>(restored?.mode ?? initialRule?.repeat_mode ?? 'daily')
+  const [weekdays, setWeekdays] = useState<number[]>(restored?.weekdays ?? initialRule?.weekdays ?? [])
   const [times, setTimes] = useState<string[]>(
-    initialRule ? [initialRule.remind_at.slice(0, 5)] : ['20:00'],
+    restored?.times ?? (initialRule ? [initialRule.remind_at.slice(0, 5)] : ['20:00']),
   )
-  const [pasteCollapsed, setPasteCollapsed] = useState(false)
-  const [timetableText, setTimetableText] = useState('')
-  const [deselectedTkb, setDeselectedTkb] = useState<Set<string>>(() => new Set())
+  const [pasteCollapsed, setPasteCollapsed] = useState(restored?.pasteCollapsed ?? false)
+  const [currentWeek, setCurrentWeek] = useState(restored?.currentWeek ?? '')
+  const week = Number(currentWeek)
+  const validWeek = Number.isInteger(week) && week >= 1 && week <= 53
+  const monday = weekMonday(today)
+  const [timetableText, setTimetableText] = useState(restored?.timetableText ?? '')
+  const [deselectedTkb, setDeselectedTkb] = useState<Set<string>>(() => new Set(restored?.deselected))
   const [existingRules, setExistingRules] = useState<ReminderRule[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<'invalidRange' | 'pastStartDate' | 'channelLoadError' | 'pickChannel' | 'validationPickTime' | 'validationUniqueTimes' | 'validationPickDay' | 'duplicateRule' | 'timetablePickOne' | 'saveFailed' | ''>('')
@@ -148,15 +176,18 @@ export function ReminderForm({
     const knownRules = existingRules ?? []
     return [...parsedTimetable.rules].sort((a, b) => a.weekdays[0] - b.weekdays[0] || a.classTime.localeCompare(b.classTime)).map(rule => {
       const key = timetableKey(rule)
-      const duplicate = knownRules.some(existing => matchesExistingTimetableRule(existing, rule, today))
+      const calendar = timetableCalendar(rule, monday, validWeek ? week : 1)
+      const expired = validWeek && Date.parse(calendar.endsOn + 'T' + rule.remindAt + ':00+07:00') <= Date.now()
+      const duplicate = validWeek && knownRules.some(existing => matchesExistingTimetableRule(existing, rule, calendar.studyWeeks))
       return {
         key,
-        rule,
+        rule: { ...rule, ...calendar },
+        expired,
         duplicate,
-        selected: !duplicate && !deselectedTkb.has(key),
+        selected: validWeek && !expired && !duplicate && !deselectedTkb.has(key),
       }
     })
-  }, [parsedTimetable.rules, existingRules, today, deselectedTkb])
+  }, [parsedTimetable.rules, existingRules, monday, week, validWeek, deselectedTkb])
 
   const selectedTimetableRules = timetablePreview.filter(item => item.selected).map(item => item.rule)
 
@@ -177,6 +208,38 @@ export function ReminderForm({
     )
   }
 
+  useEffect(() => {
+    if (!keepDraft) return
+    const reminderDraft: ReminderDraft = { userId, channels, content, starts, ends, mode, weekdays, times, pasteCollapsed, currentWeek, timetableText, deselected: [...deselectedTkb] }
+    try {
+      window.history.replaceState({ ...window.history.state, reminderDraft }, '')
+    } catch { /* Giữ bản nháp trong form nếu trình duyệt giới hạn dung lượng. */ }
+  }, [keepDraft, userId, channels, content, starts, ends, mode, weekdays, times, pasteCollapsed, currentWeek, timetableText, deselectedTkb])
+
+  function clearReminderDraft() {
+    if (window.history.state?.reminderDraft) window.history.replaceState({ ...window.history.state, reminderDraft: null }, '')
+  }
+
+  async function canCreateReminder() {
+    let status: PushUiStatus | 'error'
+    try { status = await inspectDevicePushStatus() } catch { status = 'error' }
+    if (status === 'enabled') return true
+    setKeepDraft(true)
+    setPushStatus(status)
+    pushDialog.current?.showModal()
+    return false
+  }
+
+  async function enableNotifications() {
+    setBusy(true)
+    try {
+      const status = await enableDevicePush(language)
+      setPushStatus(status)
+      if (status === 'enabled') pushDialog.current?.close()
+    } catch { setPushStatus('error') }
+    finally { setBusy(false) }
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     if (busy) return
@@ -189,8 +252,10 @@ export function ReminderForm({
       setBusy(true)
       setError('')
       try {
+        if (!(await canCreateReminder())) return
         const importDate = vietnamToday()
         const created = await importTimetableRules(selectedTimetableRules, importDate)
+        clearReminderDraft()
         onSaved(created)
       } catch (err) {
         setError(err && typeof err === 'object' && 'code' in err && err.code === '23505'
@@ -225,6 +290,7 @@ export function ReminderForm({
     setBusy(true)
     setError('')
     try {
+      if (!isEditing && !(await canCreateReminder())) return
       const existing = await listReminderRules(userId)
       const selectedDays = [...weekdays].sort((a, b) => a - b).join(',')
       if (existing.some(rule => rule.id !== initialRule?.id && rule.enabled && (rule.channels ?? [rule.channel]).length === selected.length && (rule.channels ?? [rule.channel]).every(c => selected.includes(c))
@@ -245,6 +311,7 @@ export function ReminderForm({
         onSaved(updated)
       } else {
         const created = await createReminderRules(selected, mode, weekdays, cleanedTimes, details)
+        clearReminderDraft()
         onSaved(created)
       }
     } catch (err) {
@@ -422,13 +489,17 @@ export function ReminderForm({
               <InlineAlert tone="warning">{dict.reminders.timetableEmpty}</InlineAlert>
             )}
 
+            <label className="field-label"><span>{dict.reminders.currentWeek}<RequiredMark /></span>
+              <input type="number" inputMode="numeric" required min={1} max={53} value={currentWeek} onChange={e => setCurrentWeek(e.target.value)} />
+            </label>
+            {validWeek && <small>{dict.reminders.weekLabel} {week} · {formatIsoDate(monday, language)} – {formatIsoDate(shiftDate(monday, 6), language)}</small>}
             {timetablePreview.length > 0 && (
               <div className="stack-sm">
                 <strong style={{ fontSize: '0.88rem' }}>
                   {dict.reminders.timetablePreviewTitle(timetablePreview.length)}
                 </strong>
                 <div className="timetable-preview-list">
-                  {timetablePreview.map(({ key, rule, duplicate, selected }) => (
+                  {timetablePreview.map(({ key, rule, duplicate, expired, selected }) => (
                     <label
                       key={key}
                       className={`timetable-preview-item ${duplicate ? 'is-duplicate' : ''}`}
@@ -436,7 +507,7 @@ export function ReminderForm({
                       <input
                         type="checkbox"
                         checked={selected}
-                        disabled={duplicate || busy}
+                        disabled={!validWeek || expired || duplicate || busy}
                         onChange={() => toggleTimetableItem(key)}
                       />
                       <span className="timetable-preview-body">
@@ -445,6 +516,8 @@ export function ReminderForm({
                           {rule.weekdays.map(day => formatWeekdayShort(day, dict)).join(' · ')} ·{' '}
                           {dict.reminders.lessonTime} {rule.classTime} · {dict.reminders.notifyTime} <b>{rule.remindAt}</b>
                         </span>
+                        <small>{dict.reminders.weekLabel} {formatStudyWeeks(rule.weeks)}{validWeek && <> · {dict.reminders.lastReminder} {formatIsoDate(rule.endsOn, language)}</>}</small>
+                        {expired && <small>{dict.reminders.classEnded}</small>}
                         {duplicate && (
                           <span className="tag tag-neutral" style={{ alignSelf: 'flex-start' }}>
                             {dict.reminders.timetableAlreadyExists}
@@ -462,7 +535,7 @@ export function ReminderForm({
                 {dict.reminders.timetableSkipped(parsedTimetable.skippedCourses.join(', '))}
               </InlineAlert>
             )}
-            {timetablePreview.length > 0 && <small>{dict.reminders.weeklyNote}</small>}
+            {/Thay đổi\s*:/iu.test(timetableText.normalize('NFC')) && <small>{dict.reminders.weeklyNote}</small>}
           </section>
         ) : (
           <>
@@ -481,10 +554,22 @@ export function ReminderForm({
       <Button type="submit" variant="primary" fullWidth busy={busy} disabled={mode === 'timetable' && !selectedTimetableRules.length}>
         {mode === 'timetable' ? dict.reminders.createSelected(selectedTimetableRules.length) : dict.reminders.saveRule}
       </Button>
-      <Button variant="link" fullWidth disabled={busy} onClick={onCancel}>
+      <Button variant="link" fullWidth disabled={busy} onClick={() => { clearReminderDraft(); onCancel() }}>
         {dict.app.cancel}
       </Button>
     </form>
+    <dialog className="account-profile" ref={pushDialog} aria-labelledby="reminder-push-title">
+      <div className="stack">
+        <h2 id="reminder-push-title">{dict.reminders.reminderPushPrompt}</h2>
+        {isIosWithoutStandalone() ? <p>{dict.app.installHintIos}</p> :
+          pushStatus === 'denied' ? <p>{dict.reminders.pushDenied}</p> :
+          pushStatus === 'unsupported' ? <p>{dict.reminders.pushUnsupported}</p> :
+          pushStatus === 'missing_key' ? <p>{dict.reminders.pushMissingKey}</p> :
+          <Button variant="primary" busy={busy} onClick={enableNotifications}>{dict.reminders.enablePush}</Button>}
+        {pushStatus === 'error' && <InlineAlert tone="error">{dict.account.pushError}</InlineAlert>}
+        <Button variant="secondary" disabled={busy} onClick={() => pushDialog.current?.close()}>{dict.app.back}</Button>
+      </div>
+    </dialog>
     <dialog className="account-profile" ref={dialog} aria-labelledby="add-channel-title" onCancel={e => {if(adding)e.preventDefault()}}>
       <form className="stack-sm" onSubmit={addChannel}>
         <h2 id="add-channel-title">{dict.reminders.addChannel}</h2>

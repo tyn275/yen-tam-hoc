@@ -164,10 +164,10 @@ grant insert(title,due_at,subject_name,note),
 
 -- Tính thời điểm nhắc kế tiếp theo giờ Việt Nam (Asia/Ho_Chi_Minh) với thứ ISO 1..7 (Thứ Hai..Chủ Nhật).
 alter table public.reminder_rules add column if not exists content text check(length(content)<=300),
-  add column if not exists starts_on date, add column if not exists ends_on date;
+  add column if not exists study_weeks date[], add column if not exists starts_on date, add column if not exists ends_on date;
 alter table public.reminder_rules drop constraint if exists reminder_date_range;
 alter table public.reminder_rules add constraint reminder_date_range check(ends_on is null or starts_on is not null and starts_on<=ends_on);
-grant insert(content,starts_on,ends_on), update(content,starts_on,ends_on) on public.reminder_rules to authenticated;
+grant insert(study_weeks,content,starts_on,ends_on), update(content,starts_on,ends_on) on public.reminder_rules to authenticated;
 alter table public.reminder_occurrences add column if not exists content text;
 alter table public.reminder_rules add column if not exists channels text[];
 alter table public.reminder_occurrences add column if not exists channels text[];
@@ -225,6 +225,23 @@ returns timestamptz language sql stable set search_path='' as $$
 $$;
 revoke all on function public.next_rule_time(text,smallint[],time,timestamptz,date,date) from public,anon,authenticated;
 
+-- Với lịch học, chỉ xét những tuần có lớp, kể cả khi tuần kế tiếp cách xa hiện tại.
+create or replace function public.next_rule_time(mode text, days smallint[], reminder time, cursor_at timestamptz, starts date, ends date, weeks date[])
+returns timestamptz language plpgsql stable set search_path='' as $$
+begin
+  if weeks is null then
+    return public.next_rule_time(mode,days,reminder,cursor_at,starts,ends);
+  end if;
+  return (
+    select min(slot) from unnest(weeks) w
+    cross join generate_series(0,6) d
+    cross join lateral (select ((w+d)+reminder) at time zone 'Asia/Ho_Chi_Minh' as slot) t
+    where slot>cursor_at and (starts is null or w+d>=starts) and (ends is null or w+d<=ends)
+      and (mode='daily' or extract(isodow from w+d)::int=any(days))
+  );
+end $$;
+revoke all on function public.next_rule_time(text,smallint[],time,timestamptz,date,date,date[]) from public,anon,authenticated;
+
 -- Khi tạo, sửa hoặc xóa mềm lịch nhắc: hủy các lượt tương lai chưa xác nhận và sinh ngay lượt nhắc kế tiếp.
 create or replace function public.sync_rule_occurrences() returns trigger
 language plpgsql security definer set search_path = '' as $$
@@ -243,7 +260,7 @@ begin
   end if;
 
   if new.deleted_at is null and new.enabled then
-    v_next := public.next_rule_time(new.repeat_mode,new.weekdays,new.remind_at,now(),new.starts_on,new.ends_on);
+    v_next := public.next_rule_time(new.repeat_mode,new.weekdays,new.remind_at,now(),new.starts_on,new.ends_on,new.study_weeks);
     if v_next is not null then
       insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel,content,channels)
       values (new.user_id,new.id,v_next,new.channel,new.content,new.channels)
@@ -277,7 +294,7 @@ declare
   v_rows integer;
 begin
   for r in
-    select id, user_id, channel, repeat_mode, weekdays, remind_at, starts_on, ends_on, content, channels
+    select id, user_id, channel, repeat_mode, weekdays, remind_at, starts_on, ends_on, study_weeks, content, channels
     from public.reminder_rules
     where deleted_at is null and enabled
     for share
@@ -290,7 +307,7 @@ begin
     where rule_id = r.id and cancelled_at is null;
 
     loop
-      v_next := public.next_rule_time(r.repeat_mode,r.weekdays,r.remind_at,v_cursor,r.starts_on,r.ends_on);
+      v_next := public.next_rule_time(r.repeat_mode,r.weekdays,r.remind_at,v_cursor,r.starts_on,r.ends_on,r.study_weeks);
       exit when v_next is null or v_next > v_limit;
       insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel,content,channels)
       values (r.user_id,r.id,v_next,r.channel,r.content,r.channels)
@@ -316,7 +333,7 @@ declare
 begin
   if uid is null then raise exception 'Cần đăng nhập'; end if;
   for r in
-    select id, channel, repeat_mode, weekdays, remind_at, starts_on, ends_on, content, channels
+    select id, channel, repeat_mode, weekdays, remind_at, starts_on, ends_on, study_weeks, content, channels
     from public.reminder_rules
     where user_id = uid and deleted_at is null and enabled
   loop
@@ -324,7 +341,7 @@ begin
       select 1 from public.reminder_occurrences
       where user_id = uid and rule_id = r.id and cancelled_at is null and scheduled_at > now()
     ) then
-      v_next := public.next_rule_time(r.repeat_mode,r.weekdays,r.remind_at,now(),r.starts_on,r.ends_on);
+      v_next := public.next_rule_time(r.repeat_mode,r.weekdays,r.remind_at,now(),r.starts_on,r.ends_on,r.study_weeks);
       if v_next is not null then
         insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel,content,channels)
         values (uid,r.id,v_next,r.channel,r.content,r.channels)
@@ -511,7 +528,7 @@ begin
   get diagnostics v_badge_rows = row_count;
 
   -- Sinh sẵn lượt nhắc kế tiếp cho lịch tương ứng nếu lịch vẫn đang bật.
-  select id, channel, repeat_mode, weekdays, remind_at, starts_on, ends_on, content, channels
+  select id, channel, repeat_mode, weekdays, remind_at, starts_on, ends_on, study_weeks, content, channels
     into v_rule
     from public.reminder_rules
     where user_id = uid and id = v_occ.rule_id and deleted_at is null and enabled for share;
@@ -521,7 +538,7 @@ begin
       v_rule.repeat_mode,
       v_rule.weekdays,
       v_rule.remind_at,
-      greatest(v_occ.scheduled_at, v_now), v_rule.starts_on, v_rule.ends_on
+      greatest(v_occ.scheduled_at, v_now), v_rule.starts_on, v_rule.ends_on, v_rule.study_weeks
     );
     if v_next is not null then
       insert into public.reminder_occurrences(user_id,rule_id,scheduled_at,channel,content,channels)
@@ -655,7 +672,7 @@ with ranked as (
   select rule.id,
     row_number() over (
       partition by rule.user_id, public.channel_set(coalesce(rule.channels,array[rule.channel])), rule.repeat_mode, rule.remind_at,
-        public.sorted_days(rule.weekdays), coalesce(rule.content, ''),
+        rule.study_weeks, public.sorted_days(rule.weekdays), coalesce(rule.content, ''),
         coalesce(rule.starts_on, '-infinity'::date), coalesce(rule.ends_on, 'infinity'::date)
       order by rule.created_at, rule.id
     ) as position_in_group
@@ -668,7 +685,7 @@ from ranked
 where rule.id = ranked.id and ranked.position_in_group > 1;
 drop index if exists public.active_rule_config;
 create unique index active_rule_config on public.reminder_rules
-  (user_id,public.channel_set(coalesce(channels,array[channel])),repeat_mode,remind_at,public.sorted_days(weekdays),coalesce(content,''),coalesce(starts_on,'-infinity'::date),coalesce(ends_on,'infinity'::date)) where enabled and deleted_at is null;
+  (user_id,public.channel_set(coalesce(channels,array[channel])),repeat_mode,remind_at,coalesce(study_weeks,array[]::date[]),public.sorted_days(weekdays),coalesce(content,''),coalesce(starts_on,'-infinity'::date),coalesce(ends_on,'infinity'::date)) where enabled and deleted_at is null;
 
 drop function if exists public.claim_push_deliveries();
 create function public.claim_push_deliveries()

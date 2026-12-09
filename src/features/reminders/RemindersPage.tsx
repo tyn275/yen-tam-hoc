@@ -128,6 +128,58 @@ export function RemindersPage({
     }
   }
 
+  const endedRules = rules.filter(rule => rule.study_weeks && rule.ends_on && Date.parse(rule.ends_on + 'T' + rule.remind_at.slice(0,5) + ':00+07:00') <= Date.now())
+  const activeRules = rules.filter(rule => !endedRules.includes(rule))
+  const renderRule = (rule: ReminderRule) => (
+                  <div className="rule-item grouped-rule" key={rule.id}>
+                    <div className="rule-meta">
+                      <div className="row-between">
+                        <strong className="rule-time">
+                          {rule.remind_at.slice(0, 5)}
+                        </strong>
+                        <small>
+                          {rule.repeat_mode === "daily"
+                            ? dict.reminders.daily
+                            : rule.weekdays
+                                .map((day) => formatWeekdayShort(day, dict))
+                                .join(" · ")}
+                        </small>
+                      </div>
+                      {rule.content && <p>{rule.content}</p>}
+                      <div className="row-wrap">
+                        {(rule.channels ?? [rule.channel]).map((name) => (
+                          <span className="tag tag-blue" key={name}>
+                            {name}
+                          </span>
+                        ))}
+                      </div>
+                      {rule.starts_on && (
+                        <small>
+                          {formatIsoDate(rule.starts_on, language)}
+                          {rule.ends_on &&
+                            ` – ${formatIsoDate(rule.ends_on, language)}`}
+                        </small>
+                      )}
+                    </div>
+                    <div className="rule-actions">
+                      <Button
+                        variant="secondary"
+                        className="btn-compact"
+                        onClick={() => onOpenEdit(rule)}
+                      >
+                        {dict.app.edit}
+                      </Button>
+                      <Button
+                        variant="danger"
+                        className="btn-compact"
+                        onClick={() => setDeletingRule(rule)}
+                      >
+                        {dict.app.delete}
+                      </Button>
+                    </div>
+                  </div>
+  );
+
   const nextFromDb = upcomingOccurrences[0];
   const nextFallback = !nextFromDb ? computeClientNextReminder(rules) : null;
   const nextDisplay = nextFromDb
@@ -196,64 +248,17 @@ export function RemindersPage({
             {nextFromDb?.content && <p>{nextFromDb.content}</p>}
           </Card>
 
-          {rules.length === 0 ? (
+          {activeRules.length === 0 ? (
             <EmptyState icon="⏰" message={dict.reminders.emptyRules} />
           ) : (
             <Card className="stack-sm">
               <h2>{dict.reminders.savedListTitle}</h2>
               <div>
-                {rules.map((rule) => (
-                  <div className="rule-item grouped-rule" key={rule.id}>
-                    <div className="rule-meta">
-                      <div className="row-between">
-                        <strong className="rule-time">
-                          {rule.remind_at.slice(0, 5)}
-                        </strong>
-                        <small>
-                          {rule.repeat_mode === "daily"
-                            ? dict.reminders.daily
-                            : rule.weekdays
-                                .map((day) => formatWeekdayShort(day, dict))
-                                .join(" · ")}
-                        </small>
-                      </div>
-                      {rule.content && <p>{rule.content}</p>}
-                      <div className="row-wrap">
-                        {(rule.channels ?? [rule.channel]).map((name) => (
-                          <span className="tag tag-blue" key={name}>
-                            {name}
-                          </span>
-                        ))}
-                      </div>
-                      {rule.starts_on && (
-                        <small>
-                          {formatIsoDate(rule.starts_on, language)}
-                          {rule.ends_on &&
-                            ` – ${formatIsoDate(rule.ends_on, language)}`}
-                        </small>
-                      )}
-                    </div>
-                    <div className="rule-actions">
-                      <Button
-                        variant="secondary"
-                        className="btn-compact"
-                        onClick={() => onOpenEdit(rule)}
-                      >
-                        {dict.app.edit}
-                      </Button>
-                      <Button
-                        variant="danger"
-                        className="btn-compact"
-                        onClick={() => setDeletingRule(rule)}
-                      >
-                        {dict.app.delete}
-                      </Button>
-                    </div>
-                  </div>
-                ))}
+                {activeRules.map(renderRule)}
               </div>
             </Card>
           )}
+          {endedRules.length > 0 && <Card><details><summary>{dict.reminders.endedSchedules} ({endedRules.length})</summary>{endedRules.map(renderRule)}</details></Card>}
         </>
       )}
 

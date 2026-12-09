@@ -48,6 +48,9 @@ test('Schema chạy lại được; nhắc hạn theo từng thiết bị, đổ
     await db.exec("set time zone 'Asia/Ho_Chi_Minh'; create role anon; create role authenticated; create role service_role; create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql as $$select '00000000-0000-4000-8000-000000000001'::uuid$$; insert into auth.users values(auth.uid());")
     await db.exec(schema)
     await db.exec(schema)
+    const nextAcademic = cursor => db.query("select (public.next_rule_time('weekly','{2}'::smallint[],'12:15',$1,null,'2026-12-29',array['2026-12-07','2026-12-21','2026-12-28']::date[]) at time zone 'Asia/Ho_Chi_Minh')::date::text as day", [cursor])
+    assert.equal((await nextAcademic('2026-12-08T12:16:00+07:00')).rows[0].day, '2026-12-22')
+    assert.equal((await nextAcademic('2026-12-29T12:15:00+07:00')).rows[0].day, null)
     await db.exec("insert into reminder_rules(channel,repeat_mode,remind_at,weekdays) values('Teams','weekly','10:00','{3,1}')")
     await assert.rejects(db.exec("insert into reminder_rules(channel,repeat_mode,remind_at,weekdays) values('Teams','weekly','10:00','{1,3}')"),{code:'23505'})
     await db.exec("insert into reminder_rules(channel,channels,repeat_mode,remind_at) values('Teams',array['Teams','Slack'],'daily','21:00')")
@@ -225,7 +228,8 @@ Kỳ AB`
 
   const result = parseQldtTimetable(mobilePaste)
   assert.deepEqual(result.skippedCourses, ['Nghiên cứu tốt nghiệp 2 (DA)'])
-  assert.deepEqual(result.rules, [
+  assert.deepEqual(result.rules[0].weeks, [2,3,4,5,6,7,8,9,11,12,13,14,15,16,17,18])
+  assert.deepEqual(result.rules.map(({weeks, ...rule}) => rule), [
     {
       content: 'Công nghệ Web và dịch vụ trực tuyến (LT+BT)',
       remindAt: '13:55',

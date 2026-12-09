@@ -7,6 +7,7 @@ export type RepeatMode = 'daily' | 'weekly'
 export interface ReminderRule {
   id: string
   content: string | null
+  study_weeks?: string[] | null
   starts_on: string | null
   ends_on: string | null
   channel: Channel
@@ -35,7 +36,7 @@ export interface ConfirmReminderResult {
   badgeEarned: boolean
 }
 
-const RULE_COLUMNS = 'id,channel,channels,content,starts_on,ends_on,repeat_mode,remind_at,weekdays,enabled'
+const RULE_COLUMNS = 'id,channel,channels,content,starts_on,ends_on,study_weeks,repeat_mode,remind_at,weekdays,enabled'
 const OCCURRENCE_COLUMNS = 'id,rule_id,channel,channels,content,scheduled_at,confirmed_at,cancelled_at'
 const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000
 
@@ -79,7 +80,7 @@ export async function createReminderRules(
 }
 
 export async function importTimetableRules(
-  items: Array<{ content: string; remindAt: string; weekdays: number[] }>,
+  items: Array<{ studyWeeks: string[]; endsOn: string; content: string; remindAt: string; weekdays: number[] }>,
   startsOn: string,
 ) {
   if (items.length === 0) return [] as ReminderRule[]
@@ -88,7 +89,8 @@ export async function importTimetableRules(
     channels: ['Teams'],
     content: item.content,
     starts_on: startsOn,
-    ends_on: null,
+    ends_on: item.endsOn,
+    study_weeks: item.studyWeeks,
     repeat_mode: 'weekly' as const,
     weekdays: [...item.weekdays].sort((a, b) => a - b),
     remind_at: item.remindAt,
@@ -211,12 +213,16 @@ export function computeClientNextReminder(
     const startSerial = parseIsoDateSerial(rule.starts_on)
     const endSerial = parseIsoDateSerial(rule.ends_on)
     const start = startSerial !== null ? Math.max(0, startSerial - base.daySerial) : 0
-    for (let offset = start; offset <= start + 7; offset += 1) {
+    for (let offset = start; offset <= (rule.study_weeks && endSerial !== null ? endSerial - base.daySerial : start + 7); offset += 1) {
       const candidateUtcMs =
         Date.UTC(base.year, base.month - 1, base.day + offset, hh, mm, 0, 0) - VIETNAM_OFFSET_MS
       if (candidateUtcMs <= now.getTime()) continue
       const candidateParts = toVietnamParts(new Date(candidateUtcMs))
       if (endSerial !== null && candidateParts.daySerial > endSerial) break
+      if (rule.study_weeks) {
+        const monday = new Date((candidateParts.daySerial - candidateParts.isoWeekday + 1) * 86400000).toISOString().slice(0,10)
+        if (!rule.study_weeks.includes(monday)) continue
+      }
       const matchesDay =
         rule.repeat_mode === 'daily' || rule.weekdays.includes(candidateParts.isoWeekday)
       if (matchesDay && candidateUtcMs < bestMs) {

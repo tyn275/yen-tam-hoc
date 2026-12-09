@@ -1,4 +1,5 @@
 export interface ParsedTimetableRule {
+  weeks: number[];
   content: string;
   remindAt: string;
   classTime: string;
@@ -128,7 +129,21 @@ export function parseQldtTimetable(
         isoWeekday,
         remindBeforeMinutes,
       );
-      const groupKey = `${content}__${shifted.remindAt}`;
+      const list = /Tuần\s*:\s*([\d,\s–-]+)(?=Tiết)/i.exec(slot[0])?.[1];
+      const weeks = new Set<number>();
+      for (const part of (list ?? '').trim().split(',')) {
+        const range = /^(\d+)(?:\s*[-–]\s*(\d+))?$/.exec(part.trim());
+        const first = Number(range?.[1]);
+        const last = Number(range?.[2] ?? first);
+        if (!first || last < first || last > 53) { weeks.clear(); break; }
+        for (let week = first; week <= last; week++) weeks.add(week);
+      }
+      if (!weeks.size) {
+        if (!skippedCourses.includes(content)) skippedCourses.push(content);
+        continue;
+      }
+      const sortedWeeks = [...weeks].sort((a,b) => a-b);
+      const groupKey = `${header[1]}__${sortedWeeks}__${shifted.remindAt}`;
       const existing = grouped.get(groupKey);
       if (existing) {
         if (!existing.weekdays.includes(shifted.weekday)) {
@@ -138,6 +153,7 @@ export function parseQldtTimetable(
         }
       } else {
         grouped.set(groupKey, {
+          weeks: sortedWeeks,
           content,
           remindAt: shifted.remindAt,
           classTime: startTime,
@@ -151,4 +167,31 @@ export function parseQldtTimetable(
     rules: [...grouped.values()],
     skippedCourses,
   };
+}
+
+export function shiftDate(date: string, days: number) {
+  const value = new Date(date + 'T00:00:00Z');
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+export function weekMonday(date: string) {
+  const weekday = new Date(date + 'T00:00:00Z').getUTCDay() || 7;
+  return shiftDate(date, 1 - weekday);
+}
+
+export function timetableCalendar(rule: ParsedTimetableRule, monday: string, currentWeek: number) {
+  const studyWeeks = rule.weeks.map(week => shiftDate(monday, 7 * (week - currentWeek)));
+  const endsOn = shiftDate(studyWeeks[studyWeeks.length - 1], Math.max(...rule.weekdays) - 1);
+  return { studyWeeks, endsOn };
+}
+
+export function formatStudyWeeks(weeks: number[]) {
+  const ranges: string[] = [];
+  for (let i = 0; i < weeks.length; i++) {
+    const first = weeks[i];
+    while (weeks[i + 1] === weeks[i] + 1) i++;
+    ranges.push(first === weeks[i] ? String(first) : first + '–' + weeks[i]);
+  }
+  return ranges.join(', ');
 }
