@@ -26,7 +26,6 @@ interface ReminderDraft {
   mode: RepeatMode | 'timetable'
   weekdays: number[]
   times: string[]
-  pasteCollapsed: boolean
   currentWeek: string
   timetableText: string
   deselected: string[]
@@ -142,7 +141,6 @@ export function ReminderForm({
   const [times, setTimes] = useState<string[]>(
     restored?.times ?? (initialRule ? [initialRule.remind_at.slice(0, 5)] : ['20:00']),
   )
-  const [pasteCollapsed, setPasteCollapsed] = useState(restored?.pasteCollapsed ?? false)
   const [currentWeek, setCurrentWeek] = useState(restored?.currentWeek ?? '')
   const week = Number(currentWeek)
   const blankWeek = currentWeek.trim() === ''
@@ -212,11 +210,11 @@ export function ReminderForm({
 
   useEffect(() => {
     if (!keepDraft) return
-    const reminderDraft: ReminderDraft = { userId, channels, content, starts, ends, mode, weekdays, times, pasteCollapsed, currentWeek, timetableText, deselected: [...deselectedTkb] }
+    const reminderDraft: ReminderDraft = { userId, channels, content, starts, ends, mode, weekdays, times, currentWeek, timetableText, deselected: [...deselectedTkb] }
     try {
       window.history.replaceState({ ...window.history.state, reminderDraft }, '')
     } catch { /* Giữ bản nháp trong form nếu trình duyệt giới hạn dung lượng. */ }
-  }, [keepDraft, userId, channels, content, starts, ends, mode, weekdays, times, pasteCollapsed, currentWeek, timetableText, deselectedTkb])
+  }, [keepDraft, userId, channels, content, starts, ends, mode, weekdays, times, currentWeek, timetableText, deselectedTkb])
 
   function clearReminderDraft() {
     if (window.history.state?.reminderDraft) window.history.replaceState({ ...window.history.state, reminderDraft: null }, '')
@@ -465,27 +463,18 @@ export function ReminderForm({
         {mode === 'timetable' ? (
           <section className="stack-sm timetable-import">
             <p style={{ fontSize: '0.86rem' }}>{dict.reminders.timetableHint}</p>
-            {pasteCollapsed ? <Button variant="chip" onClick={() => setPasteCollapsed(false)}>{dict.reminders.editPaste}</Button> : <label className="field-label"><span>{dict.reminders.pasteLabel}<RequiredMark /></span><textarea
-              rows={3}
-              onPaste={event => {
-                const target = event.currentTarget
-                const next = target.value.slice(0, target.selectionStart) + event.clipboardData.getData('text/plain') + target.value.slice(target.selectionEnd)
-                if (parseQldtTimetable(next).rules.length) {
-                  event.preventDefault()
-                  setTimetableText(next)
-                  setDeselectedTkb(new Set())
+            <label className="field-label">
+              <span>{dict.reminders.pasteLabel}<RequiredMark /></span>
+              <textarea
+                rows={3}
+                value={timetableText}
+                placeholder={dict.reminders.timetablePlaceholder}
+                onChange={event => {
+                  setTimetableText(event.target.value)
                   setError('')
-                  setPasteCollapsed(true)
-                }
-              }}
-              value={timetableText}
-              placeholder={dict.reminders.timetablePlaceholder}
-              onChange={event => {
-                setTimetableText(event.target.value)
-                setDeselectedTkb(new Set())
-                setError('')
-              }}
-            /></label>}
+                }}
+              />
+            </label>
 
             {timetableText.trim().length > 0 && timetablePreview.length === 0 && (
               <InlineAlert tone="warning">{dict.reminders.timetableEmpty}</InlineAlert>

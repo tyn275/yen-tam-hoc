@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { useI18n } from '../../lib/i18n'
 import { supabase } from '../../lib/supabase'
-import { disableDevicePush, enableDevicePush, inspectDevicePushStatus, isIosWithoutStandalone, type PushUiStatus } from '../reminders/pushNotifications'
+import { DEVICE_PUSH_CHANGED, disableDevicePush, enableDevicePush, inspectDevicePushStatus, isIosWithoutStandalone, type PushUiStatus } from '../reminders/pushNotifications'
 
 export function AccountMenu({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   const { dict, language } = useI18n()
@@ -35,13 +35,19 @@ export function AccountMenu({ user, onSignOut }: { user: User; onSignOut: () => 
       const id = ++version
       try {
         const next = await inspectDevicePushStatus()
-        if (active && id === version) setStatus(next)
+        if (active && id === version) { setStatus(next); setPushError(false) }
       } catch { if (active && id === version) setPushError(true) }
     }
-    if (!busy) void refresh()
-    if (!busy) window.addEventListener('focus', refresh)
-    return () => { active = false; window.removeEventListener('focus', refresh) }
-  }, [busy])
+    if (busy) return
+    void refresh()
+    window.addEventListener('focus', refresh)
+    window.addEventListener(DEVICE_PUSH_CHANGED, refresh)
+    return () => {
+      active = false
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener(DEVICE_PUSH_CHANGED, refresh)
+    }
+  }, [busy, open, user.id])
 
   useEffect(() => {
     if (!open) return

@@ -1,6 +1,8 @@
 import type { Language } from '../../lib/i18n'
 import { supabase } from '../../lib/supabase'
 
+export const DEVICE_PUSH_CHANGED = 'device-push-changed'
+
 export type PushUiStatus =
   | 'loading'
   | 'unsupported'
@@ -65,7 +67,7 @@ export async function inspectDevicePushStatus(): Promise<PushUiStatus> {
   const { data, error } = await supabase.rpc('get_push_subscription_status', {
     p_endpoint: subscription.endpoint,
   })
-  if (error) return 'disabled'
+  if (error) throw error
   return data ? 'enabled' : 'disabled'
 }
 
@@ -107,6 +109,7 @@ export async function enableDevicePush(locale: Language): Promise<PushUiStatus> 
   })
   if (error) throw error
 
+  window.dispatchEvent(new Event(DEVICE_PUSH_CHANGED))
   return 'enabled'
 }
 
@@ -121,6 +124,7 @@ export async function disableDevicePush(): Promise<PushUiStatus> {
     const removed = await subscription.unsubscribe()
     if (error && !removed) throw error
   }
+  window.dispatchEvent(new Event(DEVICE_PUSH_CHANGED))
   return 'disabled'
 }
 

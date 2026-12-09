@@ -125,7 +125,6 @@ export const ja: Dictionary = {
     pushEnabledToast: "この端末の通知をオンにしました。",
     pushDisabledToast: "この端末の通知をオフにしました。",
     pasteLabel: "QLĐTの時間割",
-    editPaste: "貼り付けた内容を編集",
     lessonTime: "授業",
     notifyTime: "通知",
     noWeekHint: "休講の週も含め、予定をオフにするか削除するまで毎週通知します。",

@@ -114,7 +114,6 @@ export const vi = {
     pushEnabledToast: 'Đã bật thông báo trên thiết bị này.',
     pushDisabledToast: 'Đã tắt thông báo trên thiết bị này.',
     pasteLabel: "Văn bản từ QLĐT",
-    editPaste: "Sửa văn bản",
     lessonTime: "Giờ học",
     notifyTime: "Nhắc lúc",
     noWeekHint: "Nhắc hằng tuần, kể cả tuần nghỉ, cho đến khi bạn tắt hoặc xóa lịch.",
