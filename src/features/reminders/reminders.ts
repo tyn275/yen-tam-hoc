@@ -80,7 +80,7 @@ export async function createReminderRules(
 }
 
 export async function importTimetableRules(
-  items: Array<{ studyWeeks: string[]; endsOn: string; content: string; remindAt: string; weekdays: number[] }>,
+  items: Array<{ studyWeeks: string[] | null; endsOn: string | null; content: string; remindAt: string; weekdays: number[] }>,
   startsOn: string,
 ) {
   if (items.length === 0) return [] as ReminderRule[]

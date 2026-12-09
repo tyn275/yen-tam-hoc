@@ -128,6 +128,8 @@ export const ja: Dictionary = {
     editPaste: "貼り付けた内容を編集",
     lessonTime: "授業",
     notifyTime: "通知",
+    noWeekHint: "休講の週も含め、予定をオフにするか削除するまで毎週通知します。",
+    invalidWeek: "1〜53の週番号を入力するか、空欄にしてください。",
     currentWeek: "現在の授業週",
     weekLabel: "授業週",
     lastReminder: "最終通知",

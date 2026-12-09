@@ -41,14 +41,15 @@ function timetableKey(rule: ParsedTimetableRule) {
 function matchesExistingTimetableRule(
   existing: ReminderRule,
   parsed: ParsedTimetableRule,
-  studyWeeks: string[],
+  studyWeeks: string[] | null,
 ) {
   if (!existing.enabled || existing.repeat_mode !== 'weekly') return false
   const existingChannels = existing.channels ?? [existing.channel]
   if (existingChannels.length !== 1 || existingChannels[0] !== 'Teams') return false
   if (existing.remind_at.slice(0, 5) !== parsed.remindAt) return false
   if ((existing.content ?? '') !== parsed.content) return false
-  if (!existing.study_weeks || existing.study_weeks.join() !== studyWeeks.join()) return false
+  if (existing.study_weeks?.join() !== studyWeeks?.join()) return false
+  if (!studyWeeks && existing.ends_on) return false
   const existingDays = [...existing.weekdays].sort((a, b) => a - b).join(',')
   const parsedDays = [...parsed.weekdays].sort((a, b) => a - b).join(',')
   return existingDays === parsedDays
@@ -144,7 +145,8 @@ export function ReminderForm({
   const [pasteCollapsed, setPasteCollapsed] = useState(restored?.pasteCollapsed ?? false)
   const [currentWeek, setCurrentWeek] = useState(restored?.currentWeek ?? '')
   const week = Number(currentWeek)
-  const validWeek = Number.isInteger(week) && week >= 1 && week <= 53
+  const blankWeek = currentWeek.trim() === ''
+  const validWeek = /^\d+$/.test(currentWeek) && week >= 1 && week <= 53
   const monday = weekMonday(today)
   const [timetableText, setTimetableText] = useState(restored?.timetableText ?? '')
   const [deselectedTkb, setDeselectedTkb] = useState<Set<string>>(() => new Set(restored?.deselected))
@@ -168,26 +170,26 @@ export function ReminderForm({
   }, [isEditing, mode, existingRules, userId])
 
   const parsedTimetable = useMemo(
-    () => (mode === 'timetable' ? parseQldtTimetable(timetableText) : { rules: [], skippedCourses: [] }),
-    [mode, timetableText],
+    () => (mode === 'timetable' ? parseQldtTimetable(timetableText, 15, !blankWeek) : { rules: [], skippedCourses: [] }),
+    [mode, timetableText, blankWeek],
   )
 
   const timetablePreview = useMemo(() => {
     const knownRules = existingRules ?? []
     return [...parsedTimetable.rules].sort((a, b) => a.weekdays[0] - b.weekdays[0] || a.classTime.localeCompare(b.classTime)).map(rule => {
       const key = timetableKey(rule)
-      const calendar = timetableCalendar(rule, monday, validWeek ? week : 1)
-      const expired = validWeek && Date.parse(calendar.endsOn + 'T' + rule.remindAt + ':00+07:00') <= Date.now()
-      const duplicate = validWeek && knownRules.some(existing => matchesExistingTimetableRule(existing, rule, calendar.studyWeeks))
+      const calendar = validWeek ? timetableCalendar(rule, monday, week) : { studyWeeks: null, endsOn: null }
+      const expired = calendar.endsOn !== null && Date.parse(calendar.endsOn + 'T' + rule.remindAt + ':00+07:00') <= Date.now()
+      const duplicate = knownRules.some(existing => matchesExistingTimetableRule(existing, rule, calendar.studyWeeks))
       return {
         key,
         rule: { ...rule, ...calendar },
         expired,
         duplicate,
-        selected: validWeek && !expired && !duplicate && !deselectedTkb.has(key),
+        selected: (blankWeek || validWeek) && !expired && !duplicate && !deselectedTkb.has(key),
       }
     })
-  }, [parsedTimetable.rules, existingRules, monday, week, validWeek, deselectedTkb])
+  }, [parsedTimetable.rules, existingRules, monday, week, validWeek, blankWeek, deselectedTkb])
 
   const selectedTimetableRules = timetablePreview.filter(item => item.selected).map(item => item.rule)
 
@@ -489,10 +491,12 @@ export function ReminderForm({
               <InlineAlert tone="warning">{dict.reminders.timetableEmpty}</InlineAlert>
             )}
 
-            <label className="field-label"><span>{dict.reminders.currentWeek}<RequiredMark /></span>
-              <input type="number" inputMode="numeric" required min={1} max={53} value={currentWeek} onChange={e => setCurrentWeek(e.target.value)} />
+            <label className="field-label"><span>{dict.reminders.currentWeek}</span>
+              <input type="text" inputMode="numeric" aria-invalid={!blankWeek && !validWeek} aria-describedby="study-week-hint" value={currentWeek} onChange={e => setCurrentWeek(e.target.value)} />
             </label>
-            {validWeek && <small>{dict.reminders.weekLabel} {week} · {formatIsoDate(monday, language)} – {formatIsoDate(shiftDate(monday, 6), language)}</small>}
+            {blankWeek && <small id="study-week-hint">{dict.reminders.noWeekHint}</small>}
+            {!blankWeek && !validWeek && <small id="study-week-hint" role="alert">{dict.reminders.invalidWeek}</small>}
+            {validWeek && <small id="study-week-hint">{dict.reminders.weekLabel} {week} · {formatIsoDate(monday, language)} – {formatIsoDate(shiftDate(monday, 6), language)}</small>}
             {timetablePreview.length > 0 && (
               <div className="stack-sm">
                 <strong style={{ fontSize: '0.88rem' }}>
@@ -507,7 +511,7 @@ export function ReminderForm({
                       <input
                         type="checkbox"
                         checked={selected}
-                        disabled={!validWeek || expired || duplicate || busy}
+                        disabled={(!blankWeek && !validWeek) || expired || duplicate || busy}
                         onChange={() => toggleTimetableItem(key)}
                       />
                       <span className="timetable-preview-body">
@@ -516,7 +520,7 @@ export function ReminderForm({
                           {rule.weekdays.map(day => formatWeekdayShort(day, dict)).join(' · ')} ·{' '}
                           {dict.reminders.lessonTime} {rule.classTime} · {dict.reminders.notifyTime} <b>{rule.remindAt}</b>
                         </span>
-                        <small>{dict.reminders.weekLabel} {formatStudyWeeks(rule.weeks)}{validWeek && <> · {dict.reminders.lastReminder} {formatIsoDate(rule.endsOn, language)}</>}</small>
+                        {rule.endsOn && <small>{dict.reminders.weekLabel} {formatStudyWeeks(rule.weeks)} · {dict.reminders.lastReminder} {formatIsoDate(rule.endsOn, language)}</small>}
                         {expired && <small>{dict.reminders.classEnded}</small>}
                         {duplicate && (
                           <span className="tag tag-neutral" style={{ alignSelf: 'flex-start' }}>
@@ -535,7 +539,7 @@ export function ReminderForm({
                 {dict.reminders.timetableSkipped(parsedTimetable.skippedCourses.join(', '))}
               </InlineAlert>
             )}
-            {/Thay đổi\s*:/iu.test(timetableText.normalize('NFC')) && <small>{dict.reminders.weeklyNote}</small>}
+            {validWeek && /Thay đổi\s*:/iu.test(timetableText.normalize('NFC')) && <small>{dict.reminders.weeklyNote}</small>}
           </section>
         ) : (
           <>

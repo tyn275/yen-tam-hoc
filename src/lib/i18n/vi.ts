@@ -117,6 +117,8 @@ export const vi = {
     editPaste: "Sửa văn bản",
     lessonTime: "Giờ học",
     notifyTime: "Nhắc lúc",
+    noWeekHint: "Nhắc hằng tuần, kể cả tuần nghỉ, cho đến khi bạn tắt hoặc xóa lịch.",
+    invalidWeek: "Hãy nhập số tuần từ 1 đến 53 hoặc để trống.",
     currentWeek: "Tuần học hiện tại",
     weekLabel: "Tuần",
     lastReminder: "Lần nhắc cuối",

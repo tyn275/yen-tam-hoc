@@ -73,6 +73,7 @@ function extractCourseName(segment: string, isFirst: boolean): string {
 export function parseQldtTimetable(
   rawText: string,
   remindBeforeMinutes = 15,
+  useStudyWeeks = true,
 ): TimetableParseResult {
   const normalized = rawText.normalize("NFC").replace(/\s+/g, " ").trim();
   if (!normalized) {
@@ -138,12 +139,12 @@ export function parseQldtTimetable(
         if (!first || last < first || last > 53) { weeks.clear(); break; }
         for (let week = first; week <= last; week++) weeks.add(week);
       }
-      if (!weeks.size) {
+      if (useStudyWeeks && !weeks.size) {
         if (!skippedCourses.includes(content)) skippedCourses.push(content);
         continue;
       }
-      const sortedWeeks = [...weeks].sort((a,b) => a-b);
-      const groupKey = `${header[1]}__${sortedWeeks}__${shifted.remindAt}`;
+      const sortedWeeks = useStudyWeeks ? [...weeks].sort((a,b) => a-b) : [];
+      const groupKey = `${useStudyWeeks ? header[1] : content}__${sortedWeeks}__${shifted.remindAt}`;
       const existing = grouped.get(groupKey);
       if (existing) {
         if (!existing.weekdays.includes(shifted.weekday)) {

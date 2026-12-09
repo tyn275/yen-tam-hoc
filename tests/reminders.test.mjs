@@ -226,6 +226,9 @@ C7-205
 
 Kỳ AB`
 
+  const unrestricted = parseQldtTimetable(mobilePaste, 15, false)
+  assert.ok(unrestricted.rules.length > 0)
+  assert.ok(unrestricted.rules.every(rule => rule.weeks.length === 0))
   const result = parseQldtTimetable(mobilePaste)
   assert.deepEqual(result.skippedCourses, ['Nghiên cứu tốt nghiệp 2 (DA)'])
   assert.deepEqual(result.rules[0].weeks, [2,3,4,5,6,7,8,9,11,12,13,14,15,16,17,18])
